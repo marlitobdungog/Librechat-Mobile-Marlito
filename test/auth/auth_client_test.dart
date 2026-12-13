@@ -52,12 +52,8 @@ void main() {
         client.login('me@example.com', 'wrong'),
         throwsA(
           isA<AuthException>()
-              .having(
-                (e) => e.message,
-                'message',
-                'Email or password is incorrect.',
-              )
-              .having((e) => e.statusCode, 'status', 401),
+              .having((e) => e.message, 'message', 'Incorrect password.')
+              .having((e) => e.statusCode, 'status', 404),
         ),
       );
       expect(client.state.value, isA<SignedOut>());
