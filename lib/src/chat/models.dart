@@ -171,6 +171,17 @@ class ChatMessage {
   final DateTime? createdAt;
   final bool unfinished;
 
+  /// Notes LibreChat itself writes as "user" messages, e.g. when a background
+  /// subagent finishes. They steer the agent, not the person, so the app
+  /// hides them (they stay in the chat tree so replies keep their parent).
+  bool get isInternal {
+    if (!isUser) return false;
+    final t = displayText.trimLeft();
+    return _internalPrefixes.any(t.startsWith);
+  }
+
+  static const _internalPrefixes = ['A detached subagent task has completed.'];
+
   /// What to show as the message body: content[] text parts, else `text`.
   String get displayText {
     final parts = content.whereType<TextPart>().map((p) => p.text);
