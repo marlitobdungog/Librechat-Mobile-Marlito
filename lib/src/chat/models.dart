@@ -1,0 +1,205 @@
+/// Data shapes for LibreChat chats, agents and messages (upstream bb78404).
+/// Parsing is tolerant on purpose: the server adds fields between releases.
+library;
+
+String? _str(Object? v) => v is String ? v : null;
+
+DateTime? _date(Object? v) => v is String ? DateTime.tryParse(v) : null;
+
+class Agent {
+  const Agent({
+    required this.id,
+    required this.name,
+    this.description,
+    this.tools = const [],
+    this.avatarUrl,
+  });
+
+  factory Agent.fromJson(Map<String, dynamic> j) => Agent(
+    id: (j['id'] ?? '').toString(),
+    name: _str(j['name']) ?? 'Untitled agent',
+    description: _str(j['description']),
+    tools: (j['tools'] as List?)?.whereType<String>().toList() ?? const [],
+    avatarUrl: _str((j['avatar'] as Map?)?['filepath']),
+  );
+
+  final String id;
+  final String name;
+  final String? description;
+  final List<String> tools;
+  final String? avatarUrl;
+}
+
+class Conversation {
+  const Conversation({
+    required this.id,
+    required this.title,
+    this.agentId,
+    this.updatedAt,
+  });
+
+  factory Conversation.fromJson(Map<String, dynamic> j) => Conversation(
+    id: (j['conversationId'] ?? '').toString(),
+    title: _str(j['title']) ?? 'New Chat',
+    agentId: _str(j['agent_id']),
+    updatedAt: _date(j['updatedAt']),
+  );
+
+  final String id;
+  final String title;
+  final String? agentId;
+  final DateTime? updatedAt;
+
+  Conversation copyWith({String? title, DateTime? updatedAt}) => Conversation(
+    id: id,
+    title: title ?? this.title,
+    agentId: agentId,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+}
+
+class ConversationPage {
+  const ConversationPage(this.conversations, this.nextCursor);
+  final List<Conversation> conversations;
+  final String? nextCursor;
+}
+
+enum ToolStatus { running, done, failed, cancelled }
+
+/// One piece of an assistant reply. Replies are rendered from `content[]`;
+/// the final `text` field is empty for agent replies.
+sealed class ContentPart {
+  const ContentPart();
+
+  static ContentPart? fromJson(Map<String, dynamic> j) {
+    switch (j['type']) {
+      case 'text':
+        final t = j['text'];
+        // Some versions nest {text: {value}}.
+        final text = t is String ? t : _str((t as Map?)?['value']) ?? '';
+        return TextPart(text);
+      case 'think':
+        return ThinkPart(_str(j['think']) ?? '');
+      case 'tool_call':
+        final tc = (j['tool_call'] as Map?)?.cast<String, dynamic>() ?? {};
+        return ToolCallPart.fromJson(tc);
+      default:
+        return null; // images, files, unknown: skipped in v1
+    }
+  }
+}
+
+class TextPart extends ContentPart {
+  TextPart(this.text);
+  String text;
+}
+
+class ThinkPart extends ContentPart {
+  ThinkPart(this.text);
+  String text;
+}
+
+class ToolCallPart extends ContentPart {
+  ToolCallPart({
+    required this.id,
+    required this.name,
+    this.args = '',
+    this.output,
+    this.status = ToolStatus.running,
+  });
+
+  factory ToolCallPart.fromJson(Map<String, dynamic> j) {
+    final args = j['args'];
+    final runStatus = _str(j['runStepStatus']);
+    final output = _str(j['output']);
+    return ToolCallPart(
+      id: (j['id'] ?? '').toString(),
+      name: _str(j['name']) ?? 'tool',
+      args: args is String ? args : (args == null ? '' : args.toString()),
+      output: output,
+      status: switch (runStatus) {
+        'failed' => ToolStatus.failed,
+        'cancelled' => ToolStatus.cancelled,
+        _ =>
+          (output != null || runStatus == 'completed')
+              ? ToolStatus.done
+              : ToolStatus.running,
+      },
+    );
+  }
+
+  final String id;
+  String name;
+  String args;
+  String? output;
+  ToolStatus status;
+}
+
+class ChatMessage {
+  ChatMessage({
+    required this.id,
+    required this.parentId,
+    required this.isUser,
+    this.text = '',
+    List<ContentPart>? content,
+    this.sender,
+    this.createdAt,
+    this.unfinished = false,
+  }) : content = content ?? [];
+
+  factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
+    id: (j['messageId'] ?? '').toString(),
+    parentId: _str(j['parentMessageId']),
+    isUser: j['isCreatedByUser'] == true,
+    text: _str(j['text']) ?? '',
+    content: ((j['content'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((m) => ContentPart.fromJson(m.cast<String, dynamic>()))
+        .whereType<ContentPart>()
+        .toList(),
+    sender: _str(j['sender']),
+    createdAt: _date(j['createdAt']),
+    unfinished: j['unfinished'] == true,
+  );
+
+  final String id;
+  final String? parentId;
+  final bool isUser;
+  final String text;
+  final List<ContentPart> content;
+  final String? sender;
+  final DateTime? createdAt;
+  final bool unfinished;
+
+  /// What to show as the message body: content[] text parts, else `text`.
+  String get displayText {
+    final parts = content.whereType<TextPart>().map((p) => p.text);
+    final joined = parts.join('\n\n').trim();
+    return joined.isNotEmpty ? joined : text;
+  }
+}
+
+const noParentId = '00000000-0000-0000-0000-000000000000';
+
+/// Messages come back as a flat tree (edits and regenerates branch).
+/// Show one linear thread: start at the newest leaf, walk parents back.
+List<ChatMessage> linearize(List<ChatMessage> all) {
+  if (all.isEmpty) return const [];
+  final byId = {for (final m in all) m.id: m};
+  final parents = {for (final m in all) m.parentId};
+  final leaves = all.where((m) => !parents.contains(m.id)).toList();
+  final pool = leaves.isEmpty ? all : leaves;
+  ChatMessage newest = pool.last;
+  for (final m in pool) {
+    final a = m.createdAt, b = newest.createdAt;
+    if (a != null && (b == null || a.isAfter(b))) newest = m;
+  }
+  final out = <ChatMessage>[];
+  final seen = <String>{};
+  ChatMessage? cur = newest;
+  while (cur != null && seen.add(cur.id)) {
+    out.add(cur);
+    cur = byId[cur.parentId];
+  }
+  return out.reversed.toList();
+}

@@ -39,6 +39,7 @@ dependencies:
   dio_cookie_manager: ^3.5.0
   cookie_jar: ^4.0.9
   flutter_secure_storage: ^11.2.0
+  flutter_markdown_plus: ^1.1.0
 
 dev_dependencies:
   flutter_test:

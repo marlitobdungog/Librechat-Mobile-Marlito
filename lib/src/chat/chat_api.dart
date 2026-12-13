@@ -1,0 +1,209 @@
+import 'package:dio/dio.dart';
+
+import 'models.dart';
+import 'sse.dart';
+
+class ChatApiException implements Exception {
+  const ChatApiException(this.message, {this.statusCode, this.code});
+  final String message;
+  final int? statusCode;
+  final String? code;
+  @override
+  String toString() => 'ChatApiException($statusCode, $code): $message';
+}
+
+class StartResult {
+  const StartResult({
+    required this.streamId,
+    required this.conversationId,
+    required this.status,
+    this.responseMessageId,
+    this.generationCreatedAt,
+  });
+  final String streamId;
+  final String conversationId;
+  final String status;
+  final String? responseMessageId;
+  final int? generationCreatedAt;
+}
+
+/// LibreChat web API calls for chats and agents. Uses [AuthClient.api], so
+/// bearer auth, token refresh and the browser User-Agent are handled.
+class ChatApi {
+  ChatApi(this._dio);
+  final Dio _dio;
+
+  Future<ConversationPage> listConversations({
+    String? cursor,
+    int limit = 25,
+  }) async {
+    final res = await _get('/api/convos', {
+      'limit': limit,
+      'isArchived': false,
+      'cursor': ?cursor,
+    });
+    final list = (res['conversations'] as List? ?? const [])
+        .whereType<Map>()
+        .map((m) => Conversation.fromJson(m.cast()))
+        .where((c) => c.id.isNotEmpty)
+        .toList();
+    return ConversationPage(list, res['nextCursor'] as String?);
+  }
+
+  Future<Conversation> getConversation(String id) async =>
+      Conversation.fromJson(await _get('/api/convos/$id'));
+
+  /// All agents the user can use (follows `has_more` pages, max 5).
+  Future<List<Agent>> listAgents() async {
+    final out = <Agent>[];
+    String? after;
+    for (var page = 0; page < 5; page++) {
+      final res = await _get('/api/agents', {
+        'requiredPermission': 1,
+        'limit': 100,
+        'cursor': ?after,
+      });
+      out.addAll(
+        (res['data'] as List? ?? const []).whereType<Map>().map(
+          (m) => Agent.fromJson(m.cast()),
+        ),
+      );
+      if (res['has_more'] != true || res['after'] == null) break;
+      after = res['after'].toString();
+    }
+    return out;
+  }
+
+  Future<List<ChatMessage>> getMessages(String conversationId) async {
+    final res = await _request(
+      () => _dio.get<dynamic>('/api/messages/$conversationId'),
+    );
+    if (res is! List) return const [];
+    return res
+        .whereType<Map>()
+        .map((m) => ChatMessage.fromJson(m.cast()))
+        .toList();
+  }
+
+  /// Starts a turn. For a new chat leave [conversationId] and
+  /// [parentMessageId] null; for a follow-up pass the last reply's id.
+  Future<StartResult> start({
+    required String agentId,
+    required String text,
+    String? conversationId,
+    String? parentMessageId,
+  }) async {
+    final res = await _request(
+      () => _dio.post<dynamic>(
+        '/api/agents/chat/agents',
+        data: {
+          'text': text,
+          'endpoint': 'agents',
+          'agent_id': agentId,
+          'conversationId': ?conversationId,
+          'parentMessageId': parentMessageId ?? noParentId,
+          'isContinued': false,
+          'isTemporary': false,
+        },
+      ),
+    );
+    if (res is! Map || res['streamId'] == null) {
+      throw const ChatApiException('The server did not start the reply.');
+    }
+    return StartResult(
+      streamId: res['streamId'].toString(),
+      conversationId: (res['conversationId'] ?? res['streamId']).toString(),
+      status: (res['status'] ?? 'started').toString(),
+      responseMessageId: res['responseMessageId'] as String?,
+      generationCreatedAt: (res['generationCreatedAt'] as num?)?.toInt(),
+    );
+  }
+
+  /// Streams a running turn. [resume] replays what was missed: the first
+  /// frame is then a `sync` snapshot.
+  Stream<SseEvent> stream(String streamId, {bool resume = false}) async* {
+    final Response<ResponseBody> res;
+    try {
+      res = await _dio.get<ResponseBody>(
+        '/api/agents/chat/stream/$streamId',
+        queryParameters: {if (resume) 'resume': true},
+        options: Options(
+          responseType: ResponseType.stream,
+          headers: {'Accept': 'text/event-stream'},
+          // Server sends keepalive comments; allow long tool runs.
+          receiveTimeout: const Duration(minutes: 5),
+        ),
+      );
+    } on DioException catch (e) {
+      throw _wrap(e);
+    }
+    yield* parseSse(res.data!.stream);
+  }
+
+  Future<void> abort({
+    required String conversationId,
+    required String streamId,
+    int? generationCreatedAt,
+  }) async {
+    await _request(
+      () => _dio.post<dynamic>(
+        '/api/agents/chat/abort',
+        data: {
+          'conversationId': conversationId,
+          'streamId': streamId,
+          'generationCreatedAt': ?generationCreatedAt,
+        },
+      ),
+    );
+  }
+
+  /// Whether a reply is still being generated for [conversationId].
+  Future<bool> isActive(String conversationId) async {
+    final res = await _get('/api/agents/chat/status/$conversationId');
+    return res['active'] == true;
+  }
+
+  Future<Map<String, dynamic>> _get(
+    String path, [
+    Map<String, dynamic>? query,
+  ]) async {
+    final res = await _request(
+      () => _dio.get<dynamic>(path, queryParameters: query),
+    );
+    if (res is Map) return res.cast<String, dynamic>();
+    throw ChatApiException('Unexpected response from $path');
+  }
+
+  Future<Object?> _request(Future<Response<dynamic>> Function() call) async {
+    try {
+      final res = await call();
+      final data = res.data;
+      // /api/agents/* answers a rejected User-Agent with HTTP 200 and an SSE
+      // error body. Surface it instead of failing to parse.
+      if (data is String && data.contains('Illegal request')) {
+        throw const ChatApiException(
+          'The server refused this app (Illegal request).',
+        );
+      }
+      return data;
+    } on DioException catch (e) {
+      throw _wrap(e);
+    }
+  }
+
+  static Exception _wrap(DioException e) {
+    final inner = e.error;
+    if (inner is Exception && inner is! DioException) return inner;
+    final data = e.response?.data;
+    final msg = data is Map && data['message'] is String
+        ? data['message'] as String
+        : (e.response == null
+              ? 'Could not reach the server.'
+              : 'Request failed (${e.response?.statusCode}).');
+    return ChatApiException(
+      msg,
+      statusCode: e.response?.statusCode,
+      code: data is Map ? data['code']?.toString() : null,
+    );
+  }
+}

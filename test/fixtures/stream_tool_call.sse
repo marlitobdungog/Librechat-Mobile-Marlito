@@ -1,0 +1,78 @@
+event: message
+data: {"created":true,"message":{"messageId":"b705b56d-79a2-4a04-9865-a4d4f95f3a1b","parentMessageId":"00000000-0000-0000-0000-000000000000","conversationId":"41e94fe5-f9ad-4b9e-9093-d0ccb8df2512","sender":"User","text":"please calc 2+2","isCreatedByUser":true},"streamId":"41e94fe5-f9ad-4b9e-9093-d0ccb8df2512","turn":{"responseMessageId":"b468fafe-7234-45cb-a508-1cc423afa9a7"}}
+
+event: message
+data: {"event":"on_context_usage","data":{"runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","agentId":"agent_sf_zaWye9v8bMkIH7PAJ2","breakdown":{"maxContextTokens":30400,"instructionTokens":113,"systemMessageTokens":6,"dynamicInstructionTokens":0,"toolSchemaTokens":107,"summaryTokens":0,"toolCount":1,"messageCount":1,"messageTokens":20,"availableForMessages":28767,"toolTokenCounts":{"calculator":107},"toolMessageTokens":0},"contextBudget":28880,"effectiveInstructionTokens":113,"prePruneContextTokens":17,"remainingContextTokens":28747,"calibrationRatio":1}}
+
+event: message
+data: {"event":"on_run_step","data":{"stepIndex":0,"id":"step_e7MY01EM_ofOTpbCJ8grI","type":"message_creation","index":0,"stepDetails":{"type":"message_creation","message_creation":{"message_id":"msg_CaNiFVK8Qzct1P_uCRIkI"}},"usage":null,"status":"in_progress","runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","created_at":1797178311127}}
+
+event: message
+data: {"event":"on_run_step_closed","data":{"id":"step_e7MY01EM_ofOTpbCJ8grI","index":0,"type":"message_creation","status":"completed","closed_at":1797178311128,"created_at":1797178311127,"runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","stepIndex":0}}
+
+event: message
+data: {"event":"on_run_step","data":{"stepIndex":1,"id":"step_ajS1uK3Sq4XnUmKADXySx","type":"tool_calls","index":1,"stepDetails":{"type":"tool_calls","tool_calls":[{"name":"calculator","id":"call_1","args":{},"type":"tool_call"}]},"usage":null,"status":"in_progress","runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","roundId":"step_ajS1uK3Sq4XnUmKADXySx","created_at":1797178311128}}
+
+event: message
+data: {"event":"on_tool_preparation","data":{"id":"step_ajS1uK3Sq4XnUmKADXySx","index":0,"toolCallId":"call_1","observed_at":1797178311125}}
+
+event: message
+data: {"event":"on_run_step_delta","data":{"id":"step_ajS1uK3Sq4XnUmKADXySx","delta":{"type":"tool_calls","tool_calls":[{"name":"calculator","args":"","id":"call_1","index":0,"type":"tool_call_chunk"}]},"observed_at":1797178311125}}
+
+event: message
+data: {"event":"on_tool_preparation","data":{"id":"step_ajS1uK3Sq4XnUmKADXySx","index":0,"observed_at":1797178311148}}
+
+event: message
+data: {"event":"on_run_step_delta","data":{"id":"step_ajS1uK3Sq4XnUmKADXySx","delta":{"type":"tool_calls","tool_calls":[{"args":"{\"input\":","index":0,"type":"tool_call_chunk"}]},"observed_at":1797178311148}}
+
+event: message
+data: {"event":"on_run_step_delta","data":{"id":"step_ajS1uK3Sq4XnUmKADXySx","delta":{"type":"tool_calls","tool_calls":[{"args":"\"2+2\"}","index":0,"type":"tool_call_chunk"}]},"observed_at":1797178311178}}
+
+event: message
+data: {"event":"on_token_usage","data":{"input_tokens":5,"output_tokens":5,"total_tokens":10,"model":"mock-1","provider":"openAI","runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","seq":1}}
+
+event: message
+data: {"event":"on_tool_calls_dispatched","data":{"dispatched_at":1797178311313,"runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","toolCalls":[{"id":"call_1","name":"calculator","stepId":"step_ajS1uK3Sq4XnUmKADXySx"}]}}
+
+event: message
+data: {"event":"on_run_step_completed","data":{"result":{"id":"step_ajS1uK3Sq4XnUmKADXySx","index":0,"type":"tool_call","tool_call":{"args":"{\"input\":\"2+2\"}","name":"calculator","id":"call_1","output":"4","progress":1},"completed_at":1797178311325}}}
+
+event: message
+data: {"event":"on_run_step_closed","data":{"id":"step_ajS1uK3Sq4XnUmKADXySx","index":1,"type":"tool_calls","status":"completed","closed_at":1797178311325,"created_at":1797178311128,"runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","stepIndex":1}}
+
+event: message
+data: {"event":"on_context_usage","data":{"runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","agentId":"agent_sf_zaWye9v8bMkIH7PAJ2","breakdown":{"maxContextTokens":30400,"instructionTokens":113,"systemMessageTokens":6,"dynamicInstructionTokens":0,"toolSchemaTokens":107,"summaryTokens":0,"toolCount":1,"messageCount":3,"messageTokens":29,"availableForMessages":28767,"toolTokenCounts":{"calculator":107},"toolMessageTokens":15,"toolMessageTokenCounts":{"calculator":4}},"contextBudget":28880,"effectiveInstructionTokens":113,"prePruneContextTokens":26,"remainingContextTokens":28738,"calibrationRatio":1}}
+
+event: message
+data: {"event":"on_run_step","data":{"stepIndex":0,"id":"step_p5t0QMQr8K3gdnzqJgr6q","type":"message_creation","index":2,"stepDetails":{"type":"message_creation","message_creation":{"message_id":"chatcmpl-1797178311341","content_type":"text"}},"usage":null,"status":"in_progress","runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","created_at":1797178311405}}
+
+event: message
+data: {"event":"on_message_delta","data":{"id":"step_p5t0QMQr8K3gdnzqJgr6q","delta":{"content":[{"type":"text","text":"The"}]}}}
+
+event: message
+data: {"event":"on_message_delta","data":{"id":"step_p5t0QMQr8K3gdnzqJgr6q","delta":{"content":[{"type":"text","text":" "}]}}}
+
+event: message
+data: {"event":"on_message_delta","data":{"id":"step_p5t0QMQr8K3gdnzqJgr6q","delta":{"content":[{"type":"text","text":"calculator"}]}}}
+
+event: message
+data: {"event":"on_message_delta","data":{"id":"step_p5t0QMQr8K3gdnzqJgr6q","delta":{"content":[{"type":"text","text":" "}]}}}
+
+event: message
+data: {"event":"on_message_delta","data":{"id":"step_p5t0QMQr8K3gdnzqJgr6q","delta":{"content":[{"type":"text","text":"says"}]}}}
+
+event: message
+data: {"event":"on_message_delta","data":{"id":"step_p5t0QMQr8K3gdnzqJgr6q","delta":{"content":[{"type":"text","text":" "}]}}}
+
+event: message
+data: {"event":"on_message_delta","data":{"id":"step_p5t0QMQr8K3gdnzqJgr6q","delta":{"content":[{"type":"text","text":"4."}]}}}
+
+event: message
+data: {"event":"on_token_usage","data":{"input_tokens":5,"output_tokens":5,"total_tokens":10,"model":"mock-1","provider":"openAI","runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","seq":2}}
+
+event: message
+data: {"event":"on_run_step_closed","data":{"id":"step_p5t0QMQr8K3gdnzqJgr6q","index":2,"type":"message_creation","status":"completed","closed_at":1797178311704,"created_at":1797178311405,"runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","stepIndex":0}}
+
+event: message
+data: {"final":true,"conversation":{"_id":"6b1ec3c77ea0466b41cd24cd","user":"6b1ec3c0460b66df354f7514","conversationId":"41e94fe5-f9ad-4b9e-9093-d0ccb8df2512","__v":0,"agent_id":"agent_sf_zaWye9v8bMkIH7PAJ2","chatProjectId":null,"codeEnvironmentMode":"without_attached","createdAt":"2026-12-13T16:11:49.892Z","endpoint":"agents","files":[],"isArchived":false,"isTemporary":false,"maxContextTokens":30400,"messages":["6b1ec3c77ea0466b41cd24c8","6b1ec3c77ea0466b41cd24d5"],"resendFiles":true,"tags":[],"title":"New Chat","updatedAt":"2026-12-13T16:11:51.738Z","expiredAt":null,"lastResponseAt":"2026-12-13T16:11:51.738Z","lastResponseMessageId":"b468fafe-7234-45cb-a508-1cc423afa9a7","isMarkedUnread":false,"lastSeenAt":"1970-01-01T00:00:00.000Z"},"title":"New Chat","requestMessage":{"messageId":"b705b56d-79a2-4a04-9865-a4d4f95f3a1b","parentMessageId":"00000000-0000-0000-0000-000000000000","conversationId":"41e94fe5-f9ad-4b9e-9093-d0ccb8df2512","sender":"User","text":"please calc 2+2","isCreatedByUser":true,"tokenCount":17},"responseMessage":{"messageId":"b468fafe-7234-45cb-a508-1cc423afa9a7","conversationId":"41e94fe5-f9ad-4b9e-9093-d0ccb8df2512","parentMessageId":"b705b56d-79a2-4a04-9865-a4d4f95f3a1b","isCreatedByUser":false,"langfuseCentralTraceExportEnabled":true,"langfuseSampled":true,"langfuseDestinationIds":[],"isEdited":false,"model":"agent_sf_zaWye9v8bMkIH7PAJ2","sender":"Calc Helper","promptTokens":17,"endpoint":"agents","metadata":{"contextUsage":{"runId":"b468fafe-7234-45cb-a508-1cc423afa9a7","agentId":"agent_sf_zaWye9v8bMkIH7PAJ2","breakdown":{"maxContextTokens":30400,"instructionTokens":113,"systemMessageTokens":6,"dynamicInstructionTokens":0,"toolSchemaTokens":107,"summaryTokens":0,"toolCount":1,"messageCount":3,"messageTokens":0,"availableForMessages":28767,"toolTokenCounts":{"calculator":107},"toolMessageTokens":0},"contextBudget":28880,"effectiveInstructionTokens":113,"prePruneContextTokens":26,"remainingContextTokens":28875,"calibrationRatio":1,"model":"mock-1","provider":"openAI","completedOutputTokens":5,"cacheRead":0,"cacheWrite":0},"usage":{"input":10,"output":10,"cacheWrite":0,"cacheRead":0}},"text":"","content":[{"type":"tool_call","tool_call":{"id":"call_1","name":"calculator","args":"{\"input\":\"2+2\"}","type":"tool_call","roundId":"step_ajS1uK3Sq4XnUmKADXySx","progress":1,"output":"4","stepId":"step_ajS1uK3Sq4XnUmKADXySx","toolPreparationDurationMs":188,"toolExecutionDurationMs":12,"runStepStatus":"completed","runStepClosedAt":1797178311325,"runStepDurationMs":197}},{"type":"text","text":"The calculator says 4."}],"tokenCount":10,"attachments":[]},"generationProtocolVersion":1}
+
