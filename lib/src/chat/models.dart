@@ -13,6 +13,7 @@ class Agent {
     this.description,
     this.tools = const [],
     this.avatarUrl,
+    this.subagentIds = const [],
   });
 
   factory Agent.fromJson(Map<String, dynamic> j) => Agent(
@@ -21,13 +22,37 @@ class Agent {
     description: _str(j['description']),
     tools: (j['tools'] as List?)?.whereType<String>().toList() ?? const [],
     avatarUrl: _str((j['avatar'] as Map?)?['filepath']),
+    subagentIds: _subagentIds(j['subagents']),
   );
+
+  /// Agent ids this agent may hand work to (LibreChat "subagents"): the
+  /// listed agents when enabled, plus saved teams when graphs are enabled.
+  static List<String> _subagentIds(Object? raw) {
+    if (raw is! Map) return const [];
+    final enabled = raw['enabled'] == true;
+    final graphsEnabled = raw['graphsEnabled'] is bool
+        ? raw['graphsEnabled'] == true
+        : enabled;
+    final ids = <String>{};
+    if (enabled) {
+      ids.addAll((raw['agent_ids'] as List? ?? const []).whereType<String>());
+    }
+    if (graphsEnabled) {
+      for (final g in raw['graphs'] as List? ?? const []) {
+        if (g is Map) {
+          ids.addAll((g['agent_ids'] as List? ?? const []).whereType<String>());
+        }
+      }
+    }
+    return ids.toList();
+  }
 
   final String id;
   final String name;
   final String? description;
   final List<String> tools;
   final String? avatarUrl;
+  final List<String> subagentIds;
 }
 
 class Conversation {

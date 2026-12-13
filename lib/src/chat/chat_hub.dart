@@ -57,6 +57,20 @@ class ChatHub extends ChangeNotifier {
     return out;
   }
 
+  /// Agents that another agent lists as a subagent. They are built to be
+  /// delegated to, not chatted with, so the app hides them by default. If that
+  /// would hide every agent (agents that name each other), hide none.
+  Set<String> get subagentIds {
+    final ids = <String>{};
+    for (final a in agents) {
+      for (final id in a.subagentIds) {
+        if (id != a.id) ids.add(id);
+      }
+    }
+    ids.removeWhere((id) => !agents.any((a) => a.id == id));
+    return ids.length >= agents.length ? <String>{} : ids;
+  }
+
   /// This agent's chats, newest first.
   List<Conversation> chatsFor(String agentId) {
     final list = conversations.where((c) => c.agentId == agentId).toList()

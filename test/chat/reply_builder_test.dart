@@ -152,4 +152,34 @@ void main() {
       expect(hidden('web_search'), isFalse);
     });
   });
+
+  group('Agent.subagentIds', () {
+    test('reads enabled agent_ids and graph teams, ignores disabled', () {
+      final a = Agent.fromJson({
+        'id': 'a',
+        'name': 'A',
+        'subagents': {
+          'enabled': true,
+          'agent_ids': ['b'],
+          'graphs': [
+            {
+              'agent_ids': ['c', 'd'],
+            },
+          ],
+        },
+      });
+      expect(a.subagentIds, unorderedEquals(['b', 'c', 'd']));
+
+      final off = Agent.fromJson({
+        'id': 'a',
+        'name': 'A',
+        'subagents': {
+          'enabled': false,
+          'agent_ids': ['b'],
+        },
+      });
+      expect(off.subagentIds, isEmpty);
+      expect(Agent.fromJson({'id': 'a', 'name': 'A'}).subagentIds, isEmpty);
+    });
+  });
 }

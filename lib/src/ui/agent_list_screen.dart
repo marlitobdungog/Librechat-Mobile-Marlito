@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/agent_visibility.dart';
 import '../chat/chat_hub.dart';
 import '../chat/models.dart';
 import 'avatar.dart';
@@ -11,6 +12,7 @@ class AgentListScreen extends StatefulWidget {
   const AgentListScreen({
     super.key,
     required this.hub,
+    required this.visibility,
     required this.onOpenAgent,
     required this.onSignOut,
     this.userLabel,
@@ -18,6 +20,7 @@ class AgentListScreen extends StatefulWidget {
   });
 
   final ChatHub hub;
+  final AgentVisibility visibility;
   final void Function(Agent) onOpenAgent;
   final Future<void> Function() onSignOut;
   final String? userLabel;
@@ -29,6 +32,7 @@ class AgentListScreen extends StatefulWidget {
 
 class _AgentListScreenState extends State<AgentListScreen> {
   String _query = '';
+  bool _showHidden = false;
 
   @override
   Widget build(BuildContext context) {
@@ -53,7 +57,7 @@ class _AgentListScreenState extends State<AgentListScreen> {
         ],
       ),
       body: ListenableBuilder(
-        listenable: widget.hub,
+        listenable: Listenable.merge([widget.hub, widget.visibility]),
         builder: (context, _) {
           final hub = widget.hub;
           if (!hub.loaded) {
@@ -68,9 +72,15 @@ class _AgentListScreenState extends State<AgentListScreen> {
           }
           final now = (widget.clock ?? DateTime.now)();
           final q = _query.trim().toLowerCase();
+          final auto = hub.subagentIds;
+          bool hidden(Agent a) => widget.visibility.isHidden(a.id, auto);
+          final all = hub.agentsByActivity();
+          final hiddenCount = all.where(hidden).length;
           final agents = [
-            for (final a in hub.agentsByActivity())
-              if (q.isEmpty || a.name.toLowerCase().contains(q)) a,
+            for (final a in all)
+              if (((_showHidden && hiddenCount > 0) || !hidden(a)) &&
+                  (q.isEmpty || a.name.toLowerCase().contains(q)))
+                a,
           ];
           return Column(
             children: [
@@ -97,7 +107,8 @@ class _AgentListScreenState extends State<AgentListScreen> {
                   child: ListView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     children: [
-                      for (final a in agents) _row(context, a, now),
+                      for (final a in agents)
+                        _row(context, a, now, hidden(a), auto.contains(a.id)),
                       if (hub.error != null)
                         Padding(
                           padding: const EdgeInsets.all(16),
@@ -107,13 +118,27 @@ class _AgentListScreenState extends State<AgentListScreen> {
                             style: TextStyle(color: scheme.error),
                           ),
                         ),
+                      if (hiddenCount > 0)
+                        Center(
+                          child: TextButton(
+                            onPressed: () =>
+                                setState(() => _showHidden = !_showHidden),
+                            child: Text(
+                              _showHidden
+                                  ? 'Hide hidden agents'
+                                  : 'Show hidden agents ($hiddenCount)',
+                            ),
+                          ),
+                        ),
                       if (agents.isEmpty)
                         Padding(
                           padding: const EdgeInsets.all(32),
                           child: Text(
                             hub.agents.isEmpty
                                 ? 'No agents yet. Create one in LibreChat on the web, then pull down to refresh.'
-                                : 'No agents match that search.',
+                                : q.isNotEmpty
+                                ? 'No agents match that search.'
+                                : 'All your agents are hidden.',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: scheme.onSurfaceVariant),
                           ),
@@ -129,52 +154,114 @@ class _AgentListScreenState extends State<AgentListScreen> {
     );
   }
 
-  Widget _row(BuildContext context, Agent a, DateTime now) {
+  Future<void> _menu(Agent a, bool hidden, bool isSubagent) async {
+    final choice = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: Text(
+                a.name,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: isSubagent
+                  ? const Text('Another agent delegates work to this one.')
+                  : null,
+            ),
+            ListTile(
+              leading: Icon(
+                hidden
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
+              ),
+              title: Text(hidden ? 'Show in list' : 'Hide from list'),
+              onTap: () => Navigator.of(ctx).pop(!hidden),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null) return;
+    if (choice) {
+      // Collapse so the agent visibly disappears.
+      if (mounted) setState(() => _showHidden = false);
+      await widget.visibility.hide(a.id);
+    } else {
+      await widget.visibility.show(a.id);
+    }
+  }
+
+  Widget _row(
+    BuildContext context,
+    Agent a,
+    DateTime now,
+    bool hidden,
+    bool isSubagent,
+  ) {
     final scheme = Theme.of(context).colorScheme;
     final latest = widget.hub.latestFor(a.id);
     final subtitle = latest?.title ?? 'No chats yet';
     return InkWell(
       onTap: () => widget.onOpenAgent(a),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        child: Row(
-          children: [
-            InitialsAvatar(name: a.name, size: 56),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    a.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w600,
+      onLongPress: () => _menu(a, hidden, isSubagent),
+      child: Opacity(
+        opacity: hidden ? 0.55 : 1,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          child: Row(
+            children: [
+              InitialsAvatar(name: a.name, size: 56),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      a.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      color: scheme.onSurfaceVariant,
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 15,
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
+                  ],
+                ),
+              ),
+              if (hidden) ...[
+                const SizedBox(width: 8),
+                Text(
+                  'Hidden',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: scheme.onSurfaceVariant,
                   ),
-                ],
-              ),
-            ),
-            if (latest != null) ...[
-              const SizedBox(width: 8),
-              Text(
-                shortTime(latest.updatedAt, now),
-                style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
-              ),
+                ),
+              ] else if (latest != null) ...[
+                const SizedBox(width: 8),
+                Text(
+                  shortTime(latest.updatedAt, now),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
