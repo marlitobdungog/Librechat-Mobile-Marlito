@@ -200,7 +200,10 @@ class _AssistantReply extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final parts = live?.parts ?? message!.content;
     final streaming = live != null && !live!.isDone;
-    final tools = parts.whereType<ToolCallPart>().toList();
+    final tools = parts
+        .whereType<ToolCallPart>()
+        .where((t) => !t.isInternal)
+        .toList();
     final thinks = parts.whereType<ThinkPart>().where((p) => p.text.isNotEmpty);
     var text = parts
         .whereType<TextPart>()

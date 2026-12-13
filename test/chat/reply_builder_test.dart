@@ -141,4 +141,15 @@ void main() {
       );
     });
   });
+
+  group('ToolCallPart.isInternal', () {
+    bool hidden(String n) => ToolCallPart(id: 'x', name: n).isInternal;
+
+    test('hides background subagent plumbing, keeps real tools', () {
+      expect(hidden('subagent'), isTrue);
+      expect(hidden('check_background_task'), isTrue);
+      expect(hidden('calculator'), isFalse);
+      expect(hidden('web_search'), isFalse);
+    });
+  });
 }

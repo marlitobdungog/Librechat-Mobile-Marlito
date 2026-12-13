@@ -133,6 +133,10 @@ class ToolCallPart extends ContentPart {
   String args;
   String? output;
   ToolStatus status;
+
+  /// Plumbing for background subagents (starting one, polling it). The
+  /// person asked about their chat, not this, so the app hides these steps.
+  bool get isInternal => name == 'subagent' || name.contains('background_task');
 }
 
 class ChatMessage {
