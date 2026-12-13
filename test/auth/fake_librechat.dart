@@ -110,7 +110,8 @@ class FakeLibreChat implements HttpClientAdapter {
         loginCalls++;
         final body = options.data as Map;
         if (body['email'] != email || body['password'] != password) {
-          return _json(401, {'message': 'Email or password is incorrect.'});
+          // Live bb78404 answers 404 here, not 401.
+          return _json(404, {'message': 'Incorrect password.'});
         }
         if (twoFA) return _json(200, {'twoFAPending': true, 'tempToken': 't'});
         return _json(200, {

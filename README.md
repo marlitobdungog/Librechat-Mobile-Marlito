@@ -38,6 +38,18 @@ flutter test
 flutter run
 ```
 
+### Live test against a throwaway server
+
+`test/live` signs in and out against a real LibreChat. It is skipped unless these are set:
+
+```sh
+LIBRECHAT_URL=http://localhost:3080 LIBRECHAT_EMAIL=... LIBRECHAT_PASSWORD=... flutter test test/live
+```
+
+Only use a disposable instance (upstream `bb78404`, `NODE_ENV=development` so the refresh
+cookie isn't `Secure` over http). The login limiter allows 7 attempts per 5 minutes by
+default, so raise `LOGIN_MAX` on that instance if you run the suite repeatedly.
+
 HTTPS is required in release builds. Debug builds accept `http://` so you can point the
 app at a throwaway local LibreChat (`http://10.0.2.2:3080` from the Android emulator).
 Don't point dev builds at a production server.
