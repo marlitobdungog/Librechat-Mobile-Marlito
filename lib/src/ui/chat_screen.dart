@@ -58,7 +58,10 @@ class _ChatScreenState extends State<ChatScreen> {
 
   String get _title {
     if (c.title != 'New Chat' && c.title != 'New chat') return c.title;
-    final first = c.items.where((m) => m.isUser).firstOrNull?.displayText;
+    final first = c.items
+        .where((m) => m.isUser && !m.isInternal)
+        .firstOrNull
+        ?.displayText;
     return (first == null || first.isEmpty) ? 'New chat' : first;
   }
 
@@ -68,7 +71,7 @@ class _ChatScreenState extends State<ChatScreen> {
     // Newest first for a reversed list.
     final rows = <Widget>[
       if (c.live != null) _AssistantReply(name: widget.agentName, live: c.live),
-      for (final m in c.items.reversed)
+      for (final m in c.items.reversed.where((m) => !m.isInternal))
         m.isUser
             ? _UserBubble(text: m.displayText)
             : _AssistantReply(name: widget.agentName, message: m),

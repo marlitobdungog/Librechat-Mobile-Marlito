@@ -121,4 +121,24 @@ void main() {
       expect(linearize(all).map((x) => x.id), ['u1', 'a1']);
     });
   });
+
+  group('isInternal', () {
+    ChatMessage msg(bool user, String text) =>
+        ChatMessage(id: 'm', parentId: null, isUser: user, text: text);
+
+    test('hides the detached subagent note, only on user messages', () {
+      const note =
+          'A detached subagent task has completed. Continue the parent task using its durable result below. {"status":"completed"}';
+      expect(msg(true, note).isInternal, isTrue);
+      expect(msg(false, note).isInternal, isFalse);
+      expect(msg(true, 'whats the latest news').isInternal, isFalse);
+      expect(
+        msg(
+          true,
+          'Please explain: A detached subagent task has completed.',
+        ).isInternal,
+        isFalse,
+      );
+    });
+  });
 }
