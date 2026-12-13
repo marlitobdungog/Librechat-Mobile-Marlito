@@ -50,7 +50,7 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('home lists chats and starts a new one via the picker', (
+  testWidgets('home lists agents; tapping one shows its chats and opens them', (
     tester,
   ) async {
     await tester.runAsync(() async {
@@ -66,22 +66,42 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 50));
     });
     await tester.pumpAndSettle();
+
+    // Agents with a chat come first, latest chat title shown under the name.
+    expect(find.text('Agents'), findsOneWidget);
+    expect(find.text('Calc Helper'), findsOneWidget);
     expect(find.text('Math help'), findsOneWidget);
+    expect(find.text('Trip Planner'), findsOneWidget);
+    expect(find.text('No chats yet'), findsOneWidget);
     expect(
-      find.text('Calc Helper'),
-      findsOneWidget,
-      reason: 'agent name on row',
+      tester.getTopLeft(find.text('Calc Helper')).dy,
+      lessThan(tester.getTopLeft(find.text('Trip Planner')).dy),
     );
 
-    await tester.tap(find.text('New chat'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Start a chat with…'), findsOneWidget);
-    await tester.tap(find.text('Trip Planner'));
+    // Search filters agents.
+    await tester.enterText(find.byType(TextField), 'trip');
     await tester.pump();
-    await tester.tap(find.text('Start chat with Trip Planner'));
+    expect(find.text('Calc Helper'), findsNothing);
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pump();
+
+    // Tap an agent: its chats, not other agents'.
+    await tester.tap(find.text('Calc Helper'));
+    await tester.pumpAndSettle();
+    expect(find.text('Math help'), findsOneWidget);
+    expect(find.text('Trip Planner'), findsNothing);
+    expect(find.text('New chat'), findsOneWidget);
+
+    // Back, then an agent with no chats offers to start one.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trip Planner'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('No chats with Trip Planner yet'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('New chat'));
     await tester.pumpAndSettle();
     expect(find.text('Say hello to Trip Planner.'), findsOneWidget);
   });
