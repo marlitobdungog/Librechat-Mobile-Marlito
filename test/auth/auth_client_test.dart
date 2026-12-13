@@ -59,11 +59,54 @@ void main() {
       expect(client.state.value, isA<SignedOut>());
     });
 
-    test('reports 2FA as unsupported', () async {
+    test('2FA: password step asks for a code', () async {
       server.twoFA = true;
+      final client = newClient();
       await expectLater(
-        newClient().login('me@example.com', 'pw'),
-        throwsA(isA<TwoFactorRequiredException>()),
+        client.login('me@example.com', 'pw'),
+        throwsA(
+          isA<TwoFactorRequiredException>().having(
+            (e) => e.tempToken,
+            'tempToken',
+            't',
+          ),
+        ),
+      );
+      expect(client.state.value, isA<SignedOut>());
+    });
+
+    test('2FA: right code signs in and stores the refresh cookie', () async {
+      server.twoFA = true;
+      final client = newClient();
+      try {
+        await client.login('me@example.com', 'pw');
+      } on TwoFactorRequiredException catch (e) {
+        await client.verifyTwoFactor(e.tempToken, '123 456');
+      }
+      expect(client.state.value, isA<SignedIn>());
+      expect(await storedRefreshCookie(), isNotNull);
+      final sent = server.requests.last.data as Map;
+      expect(sent['token'], '123456', reason: 'spaces stripped');
+      await client.refresh(); // cookie from verify-temp works
+    });
+
+    test('2FA: backup code is sent as backupCode', () async {
+      final client = newClient();
+      await client.verifyTwoFactor('t', 'backup-1', isBackupCode: true);
+      expect((server.requests.last.data as Map)['backupCode'], 'backup-1');
+      expect(client.state.value, isA<SignedIn>());
+    });
+
+    test('2FA: wrong code shows the server message', () async {
+      await expectLater(
+        newClient().verifyTwoFactor('t', '000000'),
+        throwsA(
+          isA<AuthException>().having(
+            (e) => e.message,
+            'message',
+            'Invalid 2FA code or backup code',
+          ),
+        ),
       );
     });
 

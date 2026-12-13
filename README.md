@@ -27,7 +27,8 @@ It talks to LibreChat's own web API, pinned to upstream commit `bb78404`.
 - **Storage.** Cookies and the saved user live in the platform keystore
   (`flutter_secure_storage`). The 15-minute access token is kept in memory only and
   refreshed 60 s before it expires, or once after a 401.
-- 2FA, social and passkey login are not supported yet.
+- 2FA: after the password, `POST /api/auth/2fa/verify-temp` with the `tempToken` and the
+  authenticator code (or a backup code). Social and passkey login are not supported.
 
 Use `AuthClient.api` (a `Dio`) for every authenticated call.
 
@@ -62,6 +63,8 @@ flutter run
 LIBRECHAT_URL=http://localhost:3080 LIBRECHAT_EMAIL=... LIBRECHAT_PASSWORD=... \
   LIBRECHAT_AGENT_ID=agent_... flutter test test/live
 ```
+
+`test/live/live_two_factor_test.dart` covers 2FA sign-in; see its header for the variables.
 
 Only use a disposable instance (upstream `bb78404`, `NODE_ENV=development` so the refresh
 cookie isn't `Secure` over http). The login limiter allows 7 attempts per 5 minutes by

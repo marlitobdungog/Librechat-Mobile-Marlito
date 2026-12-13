@@ -96,9 +96,10 @@ class SessionExpiredException extends AuthException {
   const SessionExpiredException(super.message, {super.statusCode});
 }
 
-/// The account has 2FA on. v1 does not implement the verify step yet.
+/// The password was right and the account has 2FA on. Ask for the code and
+/// call [AuthClient.verifyTwoFactor] with [tempToken].
 class TwoFactorRequiredException extends AuthException {
   const TwoFactorRequiredException(this.tempToken)
-    : super('Two-factor authentication is not supported in this app yet.');
+    : super('Enter the code from your authenticator app.');
   final String tempToken;
 }
