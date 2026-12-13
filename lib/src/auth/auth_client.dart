@@ -85,6 +85,8 @@ class AuthClient {
     );
   }
 
+  /// Signs in with email and password. If the account has 2FA, throws
+  /// [TwoFactorRequiredException]; finish with [verifyTwoFactor].
   Future<LibreChatUser> login(String email, String password) async {
     // A stale refresh cookie from an earlier session must not linger.
     await _cookieJar.deleteAll();
@@ -97,6 +99,44 @@ class AuthClient {
       if (data['twoFAPending'] == true) {
         throw TwoFactorRequiredException((data['tempToken'] ?? '').toString());
       }
+      if (data['twoFASetupRequired'] == true) {
+        throw const AuthException(
+          'Your server requires two-factor authentication. Set it up in '
+          'LibreChat on the web first, then sign in here.',
+        );
+      }
+    }
+    return _completeSignIn(res, fallback: 'Login failed.');
+  }
+
+  /// Second step of a 2FA sign-in: the 6-digit code from the authenticator
+  /// app, or a backup code when [isBackupCode] is true.
+  /// `POST /api/auth/2fa/verify-temp` answers like login: token, user and
+  /// the refresh cookie.
+  Future<LibreChatUser> verifyTwoFactor(
+    String tempToken,
+    String code, {
+    bool isBackupCode = false,
+  }) async {
+    final clean = isBackupCode
+        ? code.trim()
+        : code.replaceAll(RegExp(r'\s'), '');
+    final res = await _authDio.post<dynamic>(
+      '/api/auth/2fa/verify-temp',
+      data: {
+        'tempToken': tempToken,
+        if (isBackupCode) 'backupCode': clean else 'token': clean,
+      },
+    );
+    return _completeSignIn(res, fallback: 'That code did not work.');
+  }
+
+  Future<LibreChatUser> _completeSignIn(
+    Response<dynamic> res, {
+    required String fallback,
+  }) async {
+    final data = res.data;
+    if (res.statusCode == 200 && data is Map) {
       final token = data['token'];
       final user = data['user'];
       if (token is String && token.isNotEmpty && user is Map) {
@@ -110,7 +150,7 @@ class AuthClient {
       }
     }
     throw AuthException(
-      _messageFrom(data) ?? 'Login failed.',
+      _messageFrom(data) ?? fallback,
       statusCode: res.statusCode,
     );
   }

@@ -66,6 +66,9 @@ class _LibreChatAppState extends State<LibreChatApp> {
     }
   }
 
+  /// The client a sign-in is in progress on (between password and 2FA code).
+  AuthClient? _signingIn;
+
   Future<void> _login(Uri server, String email, String password) async {
     var client = _client;
     if (client == null || client.baseUrl != server) {
@@ -75,7 +78,23 @@ class _LibreChatAppState extends State<LibreChatApp> {
         sessionStore: widget.sessionStore,
       );
     }
-    await client.login(email, password);
+    _signingIn = client;
+    await client.login(email, password); // may throw TwoFactorRequired
+    _adopt(client);
+  }
+
+  Future<void> _verifyTwoFactor(
+    String tempToken,
+    String code,
+    bool isBackupCode,
+  ) async {
+    final client = _signingIn!;
+    await client.verifyTwoFactor(tempToken, code, isBackupCode: isBackupCode);
+    _adopt(client);
+  }
+
+  void _adopt(AuthClient client) {
+    _signingIn = null;
     if (!identical(client, _client)) {
       _client?.state.removeListener(_onAuthChange);
       client.state.addListener(_onAuthChange);
@@ -94,7 +113,7 @@ class _LibreChatAppState extends State<LibreChatApp> {
         colorScheme: .fromSeed(seedColor: seed, brightness: .dark),
       ),
       home: _client == null
-          ? LoginScreen(onLogin: _login)
+          ? LoginScreen(onLogin: _login, onVerifyTwoFactor: _verifyTwoFactor)
           : ValueListenableBuilder<AuthState>(
               valueListenable: _client!.state,
               builder: (context, state, _) => switch (state) {
@@ -106,6 +125,7 @@ class _LibreChatAppState extends State<LibreChatApp> {
                 ),
                 SignedOut(:final reason) => LoginScreen(
                   onLogin: _login,
+                  onVerifyTwoFactor: _verifyTwoFactor,
                   initialServer: _client!.baseUrl.toString(),
                   notice: reason,
                 ),

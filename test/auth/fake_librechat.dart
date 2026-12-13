@@ -118,6 +118,18 @@ class FakeLibreChat implements HttpClientAdapter {
           'token': issueAccess(),
           'user': _user,
         }, setCookie: _cookie(issueRefresh()));
+      case '/api/auth/2fa/verify-temp':
+        final body = options.data as Map;
+        if (body['tempToken'] != 't') {
+          return _json(401, {'message': 'Invalid or expired temporary token'});
+        }
+        if (body['token'] != '123456' && body['backupCode'] != 'backup-1') {
+          return _json(401, {'message': 'Invalid 2FA code or backup code'});
+        }
+        return _json(200, {
+          'token': issueAccess(),
+          'user': _user,
+        }, setCookie: _cookie(issueRefresh()));
       case '/api/auth/refresh':
         refreshCalls++;
         final rt = cookieValue(options, 'refreshToken');
