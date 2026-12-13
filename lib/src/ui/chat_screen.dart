@@ -12,10 +12,16 @@ class ChatScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.agentName,
+    this.onNewChat,
+    this.onHistory,
   });
 
   final ChatController controller;
   final String agentName;
+
+  /// Header buttons; omitted when null.
+  final VoidCallback? onNewChat;
+  final VoidCallback? onHistory;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -79,6 +85,20 @@ class _ChatScreenState extends State<ChatScreen> {
     return Scaffold(
       appBar: AppBar(
         titleSpacing: 0,
+        actions: [
+          if (widget.onNewChat != null)
+            IconButton(
+              tooltip: 'New chat',
+              icon: const Icon(Icons.edit_square),
+              onPressed: widget.onNewChat,
+            ),
+          if (widget.onHistory != null)
+            IconButton(
+              tooltip: 'History',
+              icon: const Icon(Icons.history),
+              onPressed: widget.onHistory,
+            ),
+        ],
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
