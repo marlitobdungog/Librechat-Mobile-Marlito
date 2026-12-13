@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:librechat_mobile/src/auth/auth_models.dart';
 import 'package:librechat_mobile/src/chat/chat_api.dart';
 import 'package:librechat_mobile/src/chat/chat_controller.dart';
+import 'package:librechat_mobile/src/chat/models.dart';
 import 'package:librechat_mobile/src/ui/chat_screen.dart';
 import 'package:librechat_mobile/src/ui/home.dart';
 import 'package:material_ui/material_ui.dart';
@@ -50,7 +51,7 @@ void main() {
     c.dispose();
   });
 
-  testWidgets('home lists agents; tapping one shows its chats and opens them', (
+  testWidgets('home lists agents; tapping one opens its latest chat', (
     tester,
   ) async {
     await tester.runAsync(() async {
@@ -85,24 +86,47 @@ void main() {
     await tester.enterText(find.byType(TextField), '');
     await tester.pump();
 
-    // Tap an agent: its chats, not other agents'.
+    // Tap an agent: its latest chat opens straight away (not a list).
+    server.messages = [
+      {
+        'messageId': 'm1',
+        'parentMessageId': noParentId,
+        'isCreatedByUser': true,
+        'text': 'what is 2+2',
+        'createdAt': '2026-12-13T10:00:00.000Z',
+      },
+    ];
     await tester.tap(find.text('Calc Helper'));
     await tester.pumpAndSettle();
-    expect(find.text('Math help'), findsOneWidget);
-    expect(find.text('Trip Planner'), findsNothing);
-    expect(find.text('New chat'), findsOneWidget);
+    expect(find.text('what is 2+2'), findsWidgets);
+    expect(find.byTooltip('New chat'), findsOneWidget);
+    expect(find.byTooltip('History'), findsOneWidget);
 
-    // Back, then an agent with no chats offers to start one.
+    // New chat: blank. History: back to the older chat.
+    await tester.tap(find.byTooltip('New chat'));
+    await tester.pumpAndSettle();
+    expect(find.text('Say hello to Calc Helper.'), findsOneWidget);
+    await tester.tap(find.byTooltip('History'));
+    await tester.pumpAndSettle();
+    expect(find.text('History'), findsOneWidget);
+    expect(find.text('Trip Planner'), findsNothing);
+    await tester.tap(find.text('Math help'));
+    await tester.pumpAndSettle();
+    expect(find.text('what is 2+2'), findsWidgets);
+
+    // An agent with no chats opens a blank chat.
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Trip Planner'));
+    await tester.pumpAndSettle();
+    expect(find.text('Say hello to Trip Planner.'), findsOneWidget);
+
+    // Its History is empty and offers a new chat.
+    await tester.tap(find.byTooltip('History'));
     await tester.pumpAndSettle();
     expect(
       find.textContaining('No chats with Trip Planner yet'),
       findsOneWidget,
     );
-    await tester.tap(find.text('New chat'));
-    await tester.pumpAndSettle();
-    expect(find.text('Say hello to Trip Planner.'), findsOneWidget);
   });
 }

@@ -5,8 +5,8 @@ import '../chat/models.dart';
 import 'avatar.dart';
 import 'chat_format.dart';
 
-/// One agent's chats, newest first, grouped by day. Tap a chat to open it,
-/// or start a new one with this agent.
+/// History: one agent's past chats, newest first, grouped by day. Tap a chat
+/// to go back to it, or start a new one.
 class AgentChatsScreen extends StatelessWidget {
   const AgentChatsScreen({
     super.key,
@@ -34,14 +34,26 @@ class AgentChatsScreen extends StatelessWidget {
             InitialsAvatar(name: agent.name, size: 36),
             const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                agent.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    agent.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    'History',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
