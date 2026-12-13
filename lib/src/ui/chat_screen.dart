@@ -1,0 +1,547 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../chat/chat_controller.dart';
+import '../chat/models.dart';
+import '../chat/reply_builder.dart';
+import 'avatar.dart';
+
+class ChatScreen extends StatefulWidget {
+  const ChatScreen({
+    super.key,
+    required this.controller,
+    required this.agentName,
+  });
+
+  final ChatController controller;
+  final String agentName;
+
+  @override
+  State<ChatScreen> createState() => _ChatScreenState();
+}
+
+class _ChatScreenState extends State<ChatScreen> {
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+
+  ChatController get c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    c.addListener(_onChange);
+    c.load();
+  }
+
+  @override
+  void dispose() {
+    c.removeListener(_onChange);
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _onChange() {
+    setState(() {});
+    // Keep the newest text in view while streaming. The list is reversed,
+    // so offset 0 is the bottom.
+    if (_scroll.hasClients && _scroll.offset < 80) _scroll.jumpTo(0);
+  }
+
+  void _send() {
+    final text = _input.text;
+    if (text.trim().isEmpty || c.busy) return;
+    _input.clear();
+    c.send(text);
+  }
+
+  String get _title {
+    if (c.title != 'New Chat' && c.title != 'New chat') return c.title;
+    final first = c.items.where((m) => m.isUser).firstOrNull?.displayText;
+    return (first == null || first.isEmpty) ? 'New chat' : first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    // Newest first for a reversed list.
+    final rows = <Widget>[
+      if (c.live != null) _AssistantReply(name: widget.agentName, live: c.live),
+      for (final m in c.items.reversed)
+        m.isUser
+            ? _UserBubble(text: m.displayText)
+            : _AssistantReply(name: widget.agentName, message: m),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              _title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+            ),
+            Row(
+              children: [
+                InitialsAvatar(name: widget.agentName, size: 18),
+                const SizedBox(width: 6),
+                Text(
+                  widget.agentName,
+                  style: TextStyle(fontSize: 13, color: scheme.primary),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      body: Column(
+        children: [
+          Expanded(
+            child: c.loading
+                ? const Center(child: CircularProgressIndicator())
+                : rows.isEmpty
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(32),
+                      child: Text(
+                        'Say hello to ${widget.agentName}.',
+                        style: TextStyle(color: scheme.onSurfaceVariant),
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    controller: _scroll,
+                    reverse: true,
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                    itemCount: rows.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 18),
+                    itemBuilder: (_, i) => rows[i],
+                  ),
+          ),
+          if (c.error != null)
+            Container(
+              width: double.infinity,
+              color: scheme.errorContainer,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Text(
+                c.error!,
+                style: TextStyle(color: scheme.onErrorContainer),
+              ),
+            ),
+          _Composer(
+            controller: _input,
+            busy: c.busy,
+            hint: 'Message ${widget.agentName}',
+            onSend: _send,
+            onStop: c.stop,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UserBubble extends StatelessWidget {
+  const _UserBubble({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.82,
+        ),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: scheme.primary,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(18),
+              topRight: Radius.circular(18),
+              bottomLeft: Radius.circular(18),
+              bottomRight: Radius.circular(4),
+            ),
+          ),
+          child: Text(
+            text,
+            style: TextStyle(
+              color: scheme.onPrimary,
+              fontSize: 15,
+              height: 1.4,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// An assistant reply: tool steps, then text. Either a settled [message] or
+/// a [live] one still streaming.
+class _AssistantReply extends StatelessWidget {
+  const _AssistantReply({required this.name, this.message, this.live});
+
+  final String name;
+  final ChatMessage? message;
+  final ReplyBuilder? live;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final parts = live?.parts ?? message!.content;
+    final streaming = live != null && !live!.isDone;
+    final tools = parts.whereType<ToolCallPart>().toList();
+    final thinks = parts.whereType<ThinkPart>().where((p) => p.text.isNotEmpty);
+    var text = parts
+        .whereType<TextPart>()
+        .map((p) => p.text)
+        .join('\n\n')
+        .trim();
+    if (text.isEmpty && message != null) text = message!.text;
+    final stopped = (live?.aborted ?? false) || (message?.unfinished ?? false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            InitialsAvatar(name: name, size: 26),
+            const SizedBox(width: 8),
+            Text(
+              name,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        if (tools.isNotEmpty) ...[
+          _ToolSteps(tools: tools, streaming: streaming),
+          const SizedBox(height: 10),
+        ],
+        for (final t in thinks)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _Thinking(text: t.text),
+          ),
+        if (text.isEmpty && streaming)
+          Text('Working…', style: TextStyle(color: scheme.onSurfaceVariant))
+        else if (text.isNotEmpty)
+          _Markdown(text: text, streaming: streaming),
+        if (stopped)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'Stopped',
+              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+            ),
+          ),
+        if (!streaming && text.isNotEmpty)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: IconButton(
+              tooltip: 'Copy reply',
+              visualDensity: VisualDensity.compact,
+              icon: Icon(
+                Icons.copy_outlined,
+                size: 17,
+                color: scheme.onSurfaceVariant,
+              ),
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: text));
+                ScaffoldMessenger.of(context)
+                    .showSnackBar(const SnackBar(content: Text('Copied')));
+              },
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Markdown extends StatelessWidget {
+  const _Markdown({required this.text, required this.streaming});
+  final String text;
+  final bool streaming;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final body = TextStyle(fontSize: 15, height: 1.5, color: scheme.onSurface);
+    final mono = TextStyle(
+      fontFamily: 'monospace',
+      fontSize: 13,
+      color: scheme.onSurface,
+      backgroundColor: scheme.surfaceContainerHigh,
+    );
+    // flutter_markdown_plus reads the legacy Material theme, so the style
+    // sheet is spelled out from our scheme instead of `fromTheme`.
+    return MarkdownBody(
+      data: streaming ? '$text ▍' : text,
+      styleSheet: MarkdownStyleSheet(
+        p: body,
+        a: body.copyWith(color: scheme.primary),
+        strong: body.copyWith(fontWeight: FontWeight.w700),
+        em: body.copyWith(fontStyle: FontStyle.italic),
+        listBullet: body,
+        h1: body.copyWith(fontSize: 22, fontWeight: FontWeight.w700),
+        h2: body.copyWith(fontSize: 19, fontWeight: FontWeight.w700),
+        h3: body.copyWith(fontSize: 17, fontWeight: FontWeight.w600),
+        code: mono,
+        codeblockPadding: const EdgeInsets.all(12),
+        codeblockDecoration: BoxDecoration(
+          color: scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        blockquote: body.copyWith(color: scheme.onSurfaceVariant),
+        blockquoteDecoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        tableBody: body,
+        tableHead: body.copyWith(fontWeight: FontWeight.w600),
+        tableBorder: TableBorder.all(color: scheme.outlineVariant),
+        horizontalRuleDecoration: BoxDecoration(
+          border: Border(top: BorderSide(color: scheme.outlineVariant)),
+        ),
+      ),
+    );
+  }
+}
+
+class _Thinking extends StatelessWidget {
+  const _Thinking({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ExpansionTile(
+      tilePadding: EdgeInsets.zero,
+      dense: true,
+      title: Text(
+        'Thinking',
+        style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+      ),
+      children: [
+        Text(
+          text,
+          style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+}
+
+class _ToolSteps extends StatelessWidget {
+  const _ToolSteps({required this.tools, required this.streaming});
+  final List<ToolCallPart> tools;
+  final bool streaming;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLowest,
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < tools.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: scheme.outlineVariant),
+            _ToolStep(tool: tools[i], streaming: streaming),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ToolStep extends StatefulWidget {
+  const _ToolStep({required this.tool, required this.streaming});
+  final ToolCallPart tool;
+  final bool streaming;
+
+  @override
+  State<_ToolStep> createState() => _ToolStepState();
+}
+
+class _ToolStepState extends State<_ToolStep> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final t = widget.tool;
+    // A step still "running" after the reply ended was cut off.
+    final status = (t.status == ToolStatus.running && !widget.streaming)
+        ? ToolStatus.cancelled
+        : t.status;
+    final (Widget icon, String label) = switch (status) {
+      ToolStatus.running => (
+        SizedBox.square(
+          dimension: 18,
+          child: CircularProgressIndicator(
+            strokeWidth: 2.4,
+            color: scheme.primary,
+          ),
+        ),
+        'running…',
+      ),
+      ToolStatus.done => (
+        const Icon(Icons.check, size: 18, color: Color(0xFF15803D)),
+        'done',
+      ),
+      ToolStatus.failed => (
+        Icon(Icons.close, size: 18, color: scheme.error),
+        'failed',
+      ),
+      ToolStatus.cancelled => (
+        Icon(Icons.close, size: 18, color: scheme.onSurfaceVariant),
+        'stopped',
+      ),
+    };
+    final detail = [
+      if (t.args.isNotEmpty) t.args,
+      if (t.output != null && t.output!.isNotEmpty) '→ ${t.output}',
+    ].join('\n');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: detail.isEmpty ? null : () => setState(() => _open = !_open),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  icon,
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      '${t.name} · $label',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontFamily: 'monospace',
+                      ),
+                    ),
+                  ),
+                  if (detail.isNotEmpty)
+                    Icon(
+                      _open ? Icons.expand_less : Icons.expand_more,
+                      size: 18,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_open)
+          Container(
+            margin: const EdgeInsets.fromLTRB(40, 0, 12, 12),
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              detail,
+              style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _Composer extends StatelessWidget {
+  const _Composer({
+    required this.controller,
+    required this.busy,
+    required this.hint,
+    required this.onSend,
+    required this.onStop,
+  });
+
+  final TextEditingController controller;
+  final bool busy;
+  final String hint;
+  final VoidCallback onSend;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        border: Border(top: BorderSide(color: scheme.outlineVariant)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: controller,
+                  minLines: 1,
+                  maxLines: 6,
+                  textInputAction: TextInputAction.newline,
+                  decoration: InputDecoration(
+                    hintText: hint,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 13,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(23),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              busy
+                  ? IconButton.filled(
+                      tooltip: 'Stop generating',
+                      style: IconButton.styleFrom(
+                        backgroundColor: scheme.onSurface,
+                        foregroundColor: scheme.surface,
+                        fixedSize: const Size(46, 46),
+                      ),
+                      onPressed: onStop,
+                      icon: const Icon(Icons.stop_rounded),
+                    )
+                  : IconButton.filled(
+                      tooltip: 'Send',
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size(46, 46),
+                      ),
+                      onPressed: onSend,
+                      icon: const Icon(Icons.arrow_upward),
+                    ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

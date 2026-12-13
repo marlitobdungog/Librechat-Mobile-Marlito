@@ -5,6 +5,8 @@ import 'src/api/secure_cookie_storage.dart';
 import 'src/auth/auth_client.dart';
 import 'src/auth/auth_models.dart';
 import 'src/auth/session_store.dart';
+import 'src/chat/chat_api.dart';
+import 'src/ui/home.dart';
 import 'src/ui/login_screen.dart';
 
 Future<void> main() async {
@@ -48,6 +50,21 @@ class LibreChatApp extends StatefulWidget {
 
 class _LibreChatAppState extends State<LibreChatApp> {
   late AuthClient? _client = widget.initialClient;
+  final _navigator = GlobalKey<NavigatorState>();
+
+  @override
+  void initState() {
+    super.initState();
+    _client?.state.addListener(_onAuthChange);
+  }
+
+  /// When the session ends (sign-out or expired refresh cookie), drop any
+  /// chat screens so the login screen is what shows.
+  void _onAuthChange() {
+    if (_client?.state.value is SignedOut) {
+      _navigator.currentState?.popUntil((r) => r.isFirst);
+    }
+  }
 
   Future<void> _login(Uri server, String email, String password) async {
     var client = _client;
@@ -59,6 +76,10 @@ class _LibreChatAppState extends State<LibreChatApp> {
       );
     }
     await client.login(email, password);
+    if (!identical(client, _client)) {
+      _client?.state.removeListener(_onAuthChange);
+      client.state.addListener(_onAuthChange);
+    }
     setState(() => _client = client);
   }
 
@@ -66,6 +87,7 @@ class _LibreChatAppState extends State<LibreChatApp> {
   Widget build(BuildContext context) {
     const seed = Color(0xFF0F766E); // teal, matches the v1 mockups
     return MaterialApp(
+      navigatorKey: _navigator,
       title: 'LibreChat',
       theme: ThemeData(colorScheme: .fromSeed(seedColor: seed)),
       darkTheme: ThemeData(
@@ -76,9 +98,11 @@ class _LibreChatAppState extends State<LibreChatApp> {
           : ValueListenableBuilder<AuthState>(
               valueListenable: _client!.state,
               builder: (context, state, _) => switch (state) {
-                SignedIn(:final user) => _SignedInPlaceholder(
+                SignedIn(:final user) => Home(
+                  key: ValueKey(_client),
+                  api: ChatApi(_client!.api),
                   user: user,
-                  onLogout: _client!.logout,
+                  onSignOut: _client!.logout,
                 ),
                 SignedOut(:final reason) => LoginScreen(
                   onLogin: _login,
@@ -89,26 +113,4 @@ class _LibreChatAppState extends State<LibreChatApp> {
             ),
     );
   }
-}
-
-/// Stand-in until the chat list lands.
-class _SignedInPlaceholder extends StatelessWidget {
-  const _SignedInPlaceholder({required this.user, required this.onLogout});
-  final LibreChatUser user;
-  final Future<void> Function() onLogout;
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('LibreChat'),
-      actions: [
-        IconButton(
-          tooltip: 'Sign out',
-          icon: const Icon(Icons.logout),
-          onPressed: onLogout,
-        ),
-      ],
-    ),
-    body: Center(child: Text('Signed in as ${user.name ?? user.email}')),
-  );
 }

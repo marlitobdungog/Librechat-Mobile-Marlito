@@ -7,9 +7,10 @@ It talks to LibreChat's own web API, pinned to upstream commit `bb78404`.
 
 - [x] Email + password login, session restore, logout
 - [x] Rotating refresh-cookie handling and access-token refresh
-- [ ] Chat list
-- [ ] Chat with streaming and tool steps
-- [ ] Agent picker
+- [x] Chat list (grouped by day, search, pull to refresh, paging)
+- [x] Chat with streaming, tool steps, markdown, stop, reconnect/resume
+- [x] Agent picker
+- [ ] File uploads, edit/regenerate, tool approvals (open those chats on the web)
 
 ## How auth works
 
@@ -30,6 +31,21 @@ It talks to LibreChat's own web API, pinned to upstream commit `bb78404`.
 
 Use `AuthClient.api` (a `Dio`) for every authenticated call.
 
+## How chat works
+
+`lib/src/chat/` talks to the agents web API:
+
+- `ChatApi`: chat list (`/api/convos`), agents, history (`/api/messages/:id`), start
+  (`POST /api/agents/chat/agents`), stream (`GET /api/agents/chat/stream/:id`), abort, status.
+- `ReplyBuilder`: turns stream frames into a reply. Frames are unnamed SSE events told apart by
+  key (`created`, `event`, `sync`, `final`). Text and tool steps are placed by content index and
+  step id. The final `responseMessage.text` is empty, so replies render from `content[]`.
+  Unknown events are ignored.
+- `ChatController`: send, stop, and reconnect with `resume=true` (up to 3 tries) if the stream
+  drops. Opening a chat that is still generating attaches to it. If no final frame arrives,
+  history is refetched from the server.
+- `test/fixtures/stream_tool_call.sse` is a real stream recorded from `bb78404`.
+
 ## Develop
 
 ```sh
@@ -40,10 +56,11 @@ flutter run
 
 ### Live test against a throwaway server
 
-`test/live` signs in and out against a real LibreChat. It is skipped unless these are set:
+`test/live` signs in, chats with an agent and signs out against a real LibreChat. It is skipped unless these are set:
 
 ```sh
-LIBRECHAT_URL=http://localhost:3080 LIBRECHAT_EMAIL=... LIBRECHAT_PASSWORD=... flutter test test/live
+LIBRECHAT_URL=http://localhost:3080 LIBRECHAT_EMAIL=... LIBRECHAT_PASSWORD=... \
+  LIBRECHAT_AGENT_ID=agent_... flutter test test/live
 ```
 
 Only use a disposable instance (upstream `bb78404`, `NODE_ENV=development` so the refresh
@@ -53,3 +70,8 @@ default, so raise `LOGIN_MAX` on that instance if you run the suite repeatedly.
 HTTPS is required in release builds. Debug builds accept `http://` so you can point the
 app at a throwaway local LibreChat (`http://10.0.2.2:3080` from the Android emulator).
 Don't point dev builds at a production server.
+
+`tool/mock_openai_server.js` is a tiny OpenAI-compatible model for that test instance (no API
+key, no cost). Add it to the instance's `librechat.yaml` as a custom endpoint with
+`baseURL: http://127.0.0.1:4010/v1`, then create an agent with the `calculator` tool. Messages
+containing "calc" make it call the tool.
