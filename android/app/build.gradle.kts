@@ -29,11 +29,25 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        // A fixed key for test builds, kept in the repo so every build (local
+        // or GitHub Actions) has the same signature and installs as an update
+        // over the last one. Not secret: replace it with a key held in CI
+        // secrets before publishing the app anywhere public.
+        create("test") {
+            storeFile = file("test-signing.jks")
+            storePassword = "android"
+            keyAlias = "librechat-test"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("test")
+        }
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("test")
         }
     }
 }
