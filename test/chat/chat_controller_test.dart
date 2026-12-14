@@ -1,5 +1,9 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:librechat_mobile/src/chat/attachments.dart';
 import 'package:librechat_mobile/src/chat/chat_api.dart';
 import 'package:librechat_mobile/src/chat/chat_controller.dart';
 import 'package:librechat_mobile/src/chat/models.dart';
@@ -22,6 +26,7 @@ void main() {
     api: api,
     agentId: 'agent_1',
     conversationId: conversationId,
+    imageSizer: (_) async => (64, 48),
     reconnectDelays: const [Duration.zero, Duration.zero],
   );
 
@@ -135,6 +140,134 @@ void main() {
     expect(c.error, 'Too many messages.');
     expect(c.busy, isFalse);
   });
+
+  group('attachments', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('attach_test'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    ChosenFile file(String name, [String body = 'hello']) {
+      final f = File('${dir.path}/$name')..writeAsStringSync(body);
+      return ChosenFile(path: f.path, name: name);
+    }
+
+    test(
+      'images go to /images with their size, other files to /files',
+      () async {
+        final c = controller();
+        await c.attach([file('photo.png'), file('my notes.txt')]);
+
+        expect(c.attachments.map((a) => a.status), [
+          AttachmentStatus.ready,
+          AttachmentStatus.ready,
+        ]);
+        final uploads = server.requests
+            .where((r) => r.path.startsWith('/api/files'))
+            .toList();
+        expect(uploads.map((r) => r.path), ['/api/files/images', '/api/files']);
+
+        final image = uploads[0].data as FormData;
+        final fields = Map.fromEntries(image.fields);
+        expect(fields['endpoint'], 'agents');
+        expect(fields['agent_id'], 'agent_1');
+        expect(fields['message_file'], 'true');
+        expect(fields['width'], '64');
+        expect(fields['height'], '48');
+        expect(fields.containsKey('conversationId'), isFalse);
+        expect(image.files.single.value.contentType?.mimeType, 'image/png');
+
+        final doc = Map.fromEntries((uploads[1].data as FormData).fields);
+        expect(doc.containsKey('width'), isFalse);
+        // The name travels URI-encoded, as the web app sends it.
+        expect(
+          (uploads[1].data as FormData).files.single.value.filename,
+          'my%20notes.txt',
+        );
+        expect(c.attachments[1].ref!.filename, 'my notes.txt');
+        c.dispose();
+      },
+    );
+
+    test('send includes the uploaded files and clears the tray', () async {
+      final c = controller();
+      await c.attach([file('photo.png'), file('a.txt')]);
+      expect(c.canSend(''), isTrue, reason: 'files alone are enough');
+      await c.send('what is in these? calc 1+1');
+
+      final body =
+          server.requests
+                  .firstWhere((r) => r.path == '/api/agents/chat/agents')
+                  .data
+              as Map;
+      final files = (body['files'] as List).cast<Map>();
+      expect(files.map((f) => f['file_id']), ['srv-1', 'srv-2']);
+      expect(files[0]['type'], 'image/png');
+      expect(files[0]['width'], 64);
+      expect(files[0]['filepath'], '/images/user/srv-1__photo.png');
+      expect(c.attachments, isEmpty);
+      // The saved user message keeps the files even if the server omits them.
+      expect(c.messages.first.files.map((f) => f.filename), [
+        'photo.png',
+        'a.txt',
+      ]);
+      c.dispose();
+    });
+
+    test(
+      'a refused upload fails with the server message and can be retried',
+      () async {
+        server.uploadFailuresLeft = 1;
+        final c = controller();
+        await c.attach([file('bad.bin')]);
+        final a = c.attachments.single;
+        expect(a.status, AttachmentStatus.failed);
+        expect(a.error, 'File type is not supported');
+
+        await c.send('hi');
+        expect(c.error, contains('failed to upload'));
+        expect(
+          server.requests.where((r) => r.path == '/api/agents/chat/agents'),
+          isEmpty,
+          reason: 'nothing is sent while a file is failed',
+        );
+
+        await c.retryAttachment(a);
+        expect(a.status, AttachmentStatus.ready);
+        c.removeAttachment(a);
+        expect(c.attachments, isEmpty);
+        c.dispose();
+      },
+    );
+
+    test('at most ten files per message', () async {
+      final c = controller();
+      await c.attach([for (var i = 0; i < 12; i++) file('f$i.txt')]);
+      expect(c.attachments.length, ChatController.maxAttachments);
+      expect(c.error, contains('up to 10'));
+      c.dispose();
+    });
+
+    test('a send that fails keeps the uploaded files for a retry', () async {
+      final c = controller();
+      await c.attach([file('a.txt')]);
+      server.requests.clear();
+      // Make the start call fail.
+      final failing = ChatController(
+        api: ChatApi(
+          Dio(BaseOptions(baseUrl: 'https://chat.example.com'))
+            ..httpClientAdapter = _FailStart(server),
+        ),
+        agentId: 'agent_1',
+      );
+      failing.attachments.addAll(c.attachments);
+      await failing.send('hello');
+      expect(failing.error, isNotNull);
+      expect(failing.attachments.length, 1);
+      expect(failing.pendingUser, isNull);
+      failing.dispose();
+      c.dispose();
+    });
+  });
 }
 
 class _Failing extends FakeChatServer {
@@ -146,4 +279,31 @@ class _Failing extends FakeChatServer {
       Headers.contentTypeHeader: [Headers.jsonContentType],
     },
   );
+}
+
+/// Answers every chat start with a server error.
+class _FailStart implements HttpClientAdapter {
+  _FailStart(this.inner);
+  final FakeChatServer inner;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions o,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    if (o.path == '/api/agents/chat/agents') {
+      return ResponseBody.fromString(
+        '{"message":"Server is busy"}',
+        503,
+        headers: {
+          Headers.contentTypeHeader: [Headers.jsonContentType],
+        },
+      );
+    }
+    return inner.fetch(o, requestStream, cancelFuture);
+  }
+
+  @override
+  void close({bool force = false}) {}
 }

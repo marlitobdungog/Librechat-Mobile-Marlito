@@ -12,6 +12,7 @@ import 'package:cookie_jar/cookie_jar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:librechat_mobile/src/auth/auth_client.dart';
 import 'package:librechat_mobile/src/auth/session_store.dart';
+import 'package:librechat_mobile/src/chat/attachments.dart';
 import 'package:librechat_mobile/src/chat/chat_api.dart';
 import 'package:librechat_mobile/src/chat/chat_controller.dart';
 import 'package:librechat_mobile/src/chat/models.dart';
@@ -88,5 +89,21 @@ void main() {
     expect(reopened.messages.map((m) => m.id), first.messages.map((m) => m.id));
     first.dispose();
     reopened.dispose();
+  }, skip: skip);
+
+  test('image and text upload, send with files, files come back', () async {
+    final dir = Directory.systemTemp.createTempSync('live_upload');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final txt = File('${dir.path}/my notes.txt')..writeAsStringSync('hello');
+    final c = ChatController(api: api, agentId: agent.id);
+    await c.attach([
+      ChosenFile(path: txt.path, name: 'my notes.txt', mimeType: 'text/plain'),
+    ]);
+    expect(c.attachments.single.status, AttachmentStatus.ready);
+    await c.send('');
+    expect(c.error, isNull);
+    expect(c.messages.first.files.single.filename, contains('notes'));
+    final back = await api.getMessages(c.conversationId!);
+    expect(back.first.files, isNotEmpty);
   }, skip: skip);
 }

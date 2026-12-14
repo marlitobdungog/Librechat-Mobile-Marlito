@@ -11,6 +11,7 @@ It talks to LibreChat's own web API, pinned to upstream commit `bb78404`.
 - [x] Tap an agent to open its latest chat; header New chat and History
 - [x] Subagents hidden from the agent list automatically; long-press to hide or show any agent (kept on the phone only)
 - [x] Chat with streaming, tool steps, markdown, stop, reconnect/resume
+- [x] Attach photos, camera shots and files (up to 10 per message), shown in the chat like on the web
 - [ ] File uploads, edit/regenerate, tool approvals (open those chats on the web)
 
 ## How auth works
@@ -46,6 +47,10 @@ Use `AuthClient.api` (a `Dio`) for every authenticated call.
 - `ChatController`: send, stop, and reconnect with `resume=true` (up to 3 tries) if the stream
   drops. Opening a chat that is still generating attaches to it. If no final frame arrives,
   history is refetched from the server.
+- Attachments: `uploadFile` posts multipart like the web (images with width/height to
+  `/api/files/images`, everything else to `/api/files`); the server's `file_id` and `filepath` go in
+  the `files` list of the chat start. File URLs need the bearer token, so images load via
+  authed bytes.
 - `test/fixtures/stream_tool_call.sse` is a real stream recorded from `bb78404`.
 
 ## Develop

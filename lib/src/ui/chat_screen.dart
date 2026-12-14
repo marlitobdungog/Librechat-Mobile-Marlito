@@ -2,9 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/attachments.dart';
+import '../chat/chat_api.dart';
 import '../chat/chat_controller.dart';
 import '../chat/models.dart';
 import '../chat/reply_builder.dart';
+import 'attachment_picker.dart';
+import 'attachment_widgets.dart';
 import 'avatar.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -14,6 +18,7 @@ class ChatScreen extends StatefulWidget {
     required this.agentName,
     this.onNewChat,
     this.onHistory,
+    this.pickFiles = pickAttachments,
   });
 
   final ChatController controller;
@@ -22,6 +27,9 @@ class ChatScreen extends StatefulWidget {
   /// Header buttons; omitted when null.
   final VoidCallback? onNewChat;
   final VoidCallback? onHistory;
+
+  /// Opens the phone's pickers; replaceable in tests.
+  final AttachmentPickerFn pickFiles;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -57,9 +65,22 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _send() {
     final text = _input.text;
-    if (text.trim().isEmpty || c.busy) return;
+    if (!c.canSend(text)) return;
     _input.clear();
     c.send(text);
+  }
+
+  Future<void> _attach() async {
+    final source = await chooseAttachSource(context);
+    if (source == null || !mounted) return;
+    try {
+      final picked = await widget.pickFiles(source);
+      if (picked.isNotEmpty) await c.attach(picked);
+    } on Exception catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(pickerErrorMessage(e))));
+    }
   }
 
   String get _title {
@@ -79,7 +100,7 @@ class _ChatScreenState extends State<ChatScreen> {
       if (c.live != null) _AssistantReply(name: widget.agentName, live: c.live),
       for (final m in c.items.reversed.where((m) => !m.isInternal))
         m.isUser
-            ? _UserBubble(text: m.displayText)
+            ? _UserBubble(api: c.api, text: m.displayText, files: m.files)
             : _AssistantReply(name: widget.agentName, message: m),
     ];
     return Scaffold(
@@ -158,6 +179,11 @@ class _ChatScreenState extends State<ChatScreen> {
           _Composer(
             controller: _input,
             busy: c.busy,
+            attachments: c.attachments,
+            onAttach: c.busy ? null : _attach,
+            onRemoveAttachment: c.removeAttachment,
+            onRetryAttachment: c.retryAttachment,
+            canSend: c.canSend(_input.text),
             hint: 'Message ${widget.agentName}',
             onSend: _send,
             onStop: c.stop,
@@ -169,37 +195,51 @@ class _ChatScreenState extends State<ChatScreen> {
 }
 
 class _UserBubble extends StatelessWidget {
-  const _UserBubble({required this.text});
+  const _UserBubble({required this.api, required this.text, this.files});
+  final ChatApi api;
   final String text;
+  final List<FileRef>? files;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final hasFiles = files != null && files!.isNotEmpty;
     return Align(
       alignment: Alignment.centerRight,
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: MediaQuery.sizeOf(context).width * 0.82,
         ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(
-            color: scheme.primary,
-            borderRadius: const BorderRadius.only(
-              topLeft: Radius.circular(18),
-              topRight: Radius.circular(18),
-              bottomLeft: Radius.circular(18),
-              bottomRight: Radius.circular(4),
-            ),
-          ),
-          child: Text(
-            text,
-            style: TextStyle(
-              color: scheme.onPrimary,
-              fontSize: 15,
-              height: 1.4,
-            ),
-          ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (hasFiles) MessageFiles(api: api, files: files!),
+            if (hasFiles && text.isNotEmpty) const SizedBox(height: 6),
+            if (text.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.primary,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(18),
+                    topRight: Radius.circular(18),
+                    bottomLeft: Radius.circular(18),
+                    bottomRight: Radius.circular(4),
+                  ),
+                ),
+                child: Text(
+                  text,
+                  style: TextStyle(
+                    color: scheme.onPrimary,
+                    fontSize: 15,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -499,6 +539,11 @@ class _Composer extends StatelessWidget {
   const _Composer({
     required this.controller,
     required this.busy,
+    required this.attachments,
+    required this.onAttach,
+    required this.onRemoveAttachment,
+    required this.onRetryAttachment,
+    required this.canSend,
     required this.hint,
     required this.onSend,
     required this.onStop,
@@ -506,6 +551,11 @@ class _Composer extends StatelessWidget {
 
   final TextEditingController controller;
   final bool busy;
+  final List<Attachment> attachments;
+  final VoidCallback? onAttach;
+  final void Function(Attachment) onRemoveAttachment;
+  final void Function(Attachment) onRetryAttachment;
+  final bool canSend;
   final String hint;
   final VoidCallback onSend;
   final VoidCallback onStop;
@@ -520,52 +570,67 @@ class _Composer extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  minLines: 1,
-                  maxLines: 6,
-                  textInputAction: TextInputAction.newline,
-                  decoration: InputDecoration(
-                    hintText: hint,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 13,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(23),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AttachmentTray(
+              attachments: attachments,
+              onRemove: onRemoveAttachment,
+              onRetry: onRetryAttachment,
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 10, 12, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  IconButton(
+                    tooltip: 'Attach',
+                    onPressed: onAttach,
+                    icon: const Icon(Icons.attach_file),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      controller: controller,
+                      minLines: 1,
+                      maxLines: 6,
+                      textInputAction: TextInputAction.newline,
+                      decoration: InputDecoration(
+                        hintText: hint,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 13,
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(23),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  busy
+                      ? IconButton.filled(
+                          tooltip: 'Stop generating',
+                          style: IconButton.styleFrom(
+                            backgroundColor: scheme.onSurface,
+                            foregroundColor: scheme.surface,
+                            fixedSize: const Size(46, 46),
+                          ),
+                          onPressed: onStop,
+                          icon: const Icon(Icons.stop_rounded),
+                        )
+                      : IconButton.filled(
+                          tooltip: 'Send',
+                          style: IconButton.styleFrom(
+                            fixedSize: const Size(46, 46),
+                          ),
+                          onPressed: onSend,
+                          icon: const Icon(Icons.arrow_upward),
+                        ),
+                ],
               ),
-              const SizedBox(width: 8),
-              busy
-                  ? IconButton.filled(
-                      tooltip: 'Stop generating',
-                      style: IconButton.styleFrom(
-                        backgroundColor: scheme.onSurface,
-                        foregroundColor: scheme.surface,
-                        fixedSize: const Size(46, 46),
-                      ),
-                      onPressed: onStop,
-                      icon: const Icon(Icons.stop_rounded),
-                    )
-                  : IconButton.filled(
-                      tooltip: 'Send',
-                      style: IconButton.styleFrom(
-                        fixedSize: const Size(46, 46),
-                      ),
-                      onPressed: onSend,
-                      icon: const Icon(Icons.arrow_upward),
-                    ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

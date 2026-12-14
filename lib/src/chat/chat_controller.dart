@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
+import 'attachments.dart';
 import 'chat_api.dart';
 import 'models.dart';
 import 'reply_builder.dart';
@@ -13,16 +16,24 @@ class ChatController extends ChangeNotifier {
     required this.agentId,
     this.conversationId,
     String? title,
+    ImageSizer? imageSizer,
     this.reconnectDelays = const [
       Duration(seconds: 1),
       Duration(seconds: 2),
       Duration(seconds: 4),
     ],
-  }) : title = title ?? 'New chat';
+  }) : title = title ?? 'New chat',
+       _imageSizer =
+           imageSizer ??
+           ((path) => decodeImageSize(path, (p) => File(p).readAsBytes()));
 
   final ChatApi api;
   final String agentId;
   final List<Duration> reconnectDelays;
+  final ImageSizer _imageSizer;
+
+  /// Same default as the web app (`fileLimit` for agents).
+  static const maxAttachments = 10;
 
   String? conversationId;
   String title;
@@ -36,6 +47,9 @@ class ChatController extends ChangeNotifier {
   /// The reply being streamed, if any.
   ReplyBuilder? live;
 
+  /// Files chosen for the next message, uploading or uploaded.
+  final List<Attachment> attachments = [];
+
   bool loading = false;
   String? error;
 
@@ -44,6 +58,17 @@ class ChatController extends ChangeNotifier {
   bool _disposed = false;
 
   bool get busy => live != null;
+
+  bool get hasUploading =>
+      attachments.any((a) => a.status == AttachmentStatus.uploading);
+
+  /// What the send button needs: not mid-reply, nothing still uploading, and
+  /// something to send.
+  bool canSend(String text) =>
+      !busy &&
+      !hasUploading &&
+      (text.trim().isNotEmpty ||
+          attachments.any((a) => a.status == AttachmentStatus.ready));
 
   /// Messages to render, oldest first, including the in-flight turn.
   List<ChatMessage> get items => [...messages, ?pendingUser];
@@ -77,7 +102,20 @@ class ChatController extends ChangeNotifier {
 
   Future<void> send(String text) async {
     final body = text.trim();
-    if (body.isEmpty || busy) return;
+    if (busy) return;
+    if (hasUploading) {
+      error = 'Wait for the files to finish uploading.';
+      _notify();
+      return;
+    }
+    if (attachments.any((a) => a.status == AttachmentStatus.failed)) {
+      error = 'A file failed to upload. Retry it or remove it first.';
+      _notify();
+      return;
+    }
+    final sending = List<Attachment>.of(attachments);
+    final refs = [for (final a in sending) ?a.ref];
+    if (body.isEmpty && refs.isEmpty) return;
     error = null;
     final parent = messages.isEmpty ? null : messages.last.id;
     pendingUser = ChatMessage(
@@ -85,7 +123,9 @@ class ChatController extends ChangeNotifier {
       parentId: parent,
       isUser: true,
       text: body,
+      files: refs,
     );
+    attachments.clear();
     live = ReplyBuilder();
     _notify();
     try {
@@ -94,14 +134,117 @@ class ChatController extends ChangeNotifier {
         text: body,
         conversationId: conversationId,
         parentMessageId: parent,
+        files: refs,
       );
       conversationId = _turn!.conversationId;
       await _consume(resume: false);
     } on Exception catch (e) {
       error = _message(e);
+      // The files are already uploaded; put them back so a retry works.
+      attachments.addAll(sending);
+      pendingUser = null;
       live = null;
       _notify();
     }
+  }
+
+  /// Adds chosen files and uploads them one after another. Images are
+  /// measured first because the server routes them by pixel size.
+  Future<void> attach(List<ChosenFile> picked) async {
+    if (picked.isEmpty) return;
+    final room = maxAttachments - attachments.length;
+    if (room <= 0) {
+      error = 'You can attach up to $maxAttachments files to one message.';
+      _notify();
+      return;
+    }
+    if (picked.length > room) {
+      error = 'You can attach up to $maxAttachments files to one message.';
+    } else {
+      error = null;
+    }
+    final added = <Attachment>[];
+    for (final f in picked.take(room)) {
+      final a = Attachment(
+        id: newFileId(),
+        name: f.name,
+        mimeType: mimeTypeFor(f),
+        path: f.path,
+      );
+      try {
+        a.size = await File(f.path).length();
+      } on Exception {
+        // Size is only for display.
+      }
+      attachments.add(a);
+      added.add(a);
+    }
+    _notify();
+    for (final a in added) {
+      if (_disposed) return;
+      // The user may have removed it while an earlier one was uploading.
+      if (attachments.contains(a)) await _upload(a);
+    }
+  }
+
+  Future<void> retryAttachment(Attachment a) async {
+    if (!attachments.contains(a) || a.status != AttachmentStatus.failed) return;
+    await _upload(a);
+  }
+
+  void removeAttachment(Attachment a) {
+    a.cancel?.cancel();
+    attachments.remove(a);
+    if (attachments.every((x) => x.status != AttachmentStatus.failed) &&
+        error != null &&
+        error!.startsWith('A file failed')) {
+      error = null;
+    }
+    _notify();
+  }
+
+  Future<void> _upload(Attachment a) async {
+    a
+      ..status = AttachmentStatus.uploading
+      ..progress = 0
+      ..error = null
+      ..cancel = CancelToken();
+    _notify();
+    try {
+      if (a.isImage && a.width == null) {
+        final size = await _imageSizer(a.path);
+        if (size != null) {
+          a
+            ..width = size.$1
+            ..height = size.$2;
+        }
+      }
+      final ref = await api.uploadFile(
+        path: a.path,
+        name: a.name,
+        mimeType: a.mimeType,
+        fileId: a.id,
+        agentId: agentId,
+        conversationId: conversationId,
+        width: a.width,
+        height: a.height,
+        cancelToken: a.cancel,
+        onProgress: (p) {
+          a.progress = p;
+          _notify();
+        },
+      );
+      a
+        ..ref = ref
+        ..status = AttachmentStatus.ready
+        ..progress = 1;
+    } on Exception catch (e) {
+      if (a.cancel?.isCancelled ?? false) return;
+      a
+        ..status = AttachmentStatus.failed
+        ..error = _message(e);
+    }
+    _notify();
   }
 
   Future<void> stop() async {
@@ -164,7 +307,22 @@ class ChatController extends ChangeNotifier {
     if (b.title != null && b.title!.isNotEmpty) title = b.title!;
     final finalMsg = b.finalMessage;
     if (finalMsg != null && finalMsg.id.isNotEmpty && b.userMessage != null) {
-      messages = [...messages, b.userMessage!, finalMsg];
+      var user = b.userMessage!;
+      // Keep the attachments on screen if the server's copy omits them.
+      final sent = pendingUser?.files ?? const <FileRef>[];
+      if (user.files.isEmpty && sent.isNotEmpty) {
+        user = ChatMessage(
+          id: user.id,
+          parentId: user.parentId,
+          isUser: true,
+          text: user.text,
+          content: user.content,
+          sender: user.sender,
+          createdAt: user.createdAt,
+          files: sent,
+        );
+      }
+      messages = [...messages, user, finalMsg];
     } else if (conversationId != null) {
       // No usable final frame (reconcile, lost stream): trust the server.
       try {

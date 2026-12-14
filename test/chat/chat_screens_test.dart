@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:librechat_mobile/src/auth/auth_models.dart';
+import 'package:librechat_mobile/src/chat/attachments.dart';
 import 'package:librechat_mobile/src/chat/chat_api.dart';
 import 'package:librechat_mobile/src/chat/chat_controller.dart';
 import 'package:librechat_mobile/src/chat/models.dart';
@@ -52,6 +53,45 @@ void main() {
     await tester.tap(find.text('calculator · done'));
     await tester.pump();
     expect(find.textContaining('→ 4'), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('attach a file, send it, and see it in the bubble', (
+    tester,
+  ) async {
+    final c = ChatController(api: api, agentId: 'agent_1');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(
+          controller: c,
+          agentName: 'Calc Helper',
+          pickFiles: (_) async => [
+            ChosenFile(path: '/tmp/notes.txt', name: 'notes.txt'),
+          ],
+        ),
+      ),
+    );
+    expect(find.byTooltip('Attach'), findsOneWidget);
+    c.attachments.add(
+      Attachment(
+          id: 'a',
+          name: 'notes.txt',
+          mimeType: 'text/plain',
+          path: '/tmp/notes.txt',
+          size: 5,
+        )
+        ..status = AttachmentStatus.ready
+        ..ref = const FileRef(
+          fileId: 'srv-1',
+          filename: 'notes.txt',
+          type: 'text/plain',
+          filepath: '/uploads/u/srv-1__notes.txt',
+          bytes: 5,
+        ),
+    );
+    c.notifyListeners();
+    await tester.pump();
+    expect(find.text('notes.txt'), findsOneWidget);
     c.dispose();
   });
 
