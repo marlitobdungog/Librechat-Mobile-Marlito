@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:convert';
 
 import 'models.dart';
+import 'pending_action.dart';
 
 /// Builds an assistant reply from LibreChat stream frames.
 ///
@@ -24,6 +25,11 @@ class ReplyBuilder {
   String? title;
   String? error;
   bool aborted = false;
+
+  /// Set when the server paused the reply for the user (tool approval or a
+  /// question). [needsApproval] stays true even for a shape the app cannot
+  /// show, so the screen can still say why the reply stopped.
+  PendingAction? pending;
   bool needsApproval = false;
 
   /// True after a `final` frame or an error.
@@ -76,7 +82,7 @@ class ReplyBuilder {
       case 'on_run_step_closed':
         return _stepClosed(data2);
       case 'on_pending_action':
-        needsApproval = true;
+        _pause(data2);
         return true;
       case 'title':
         title = data2['title'] as String?;
@@ -208,9 +214,29 @@ class ReplyBuilder {
         if (p is ToolCallPart) _stepTools[id] = [p];
       }
     }
+    // A snapshot names the live pause, if any; a pause answered elsewhere
+    // (on the web) is gone from it. A pause can also follow as its own frame.
+    final pa = rs?['pendingAction'];
+    if (pa is Map) {
+      _pause(pa.cast());
+    } else if (rs != null) {
+      clearPause();
+    }
     final um = rs?['userMessage'];
     if (um is Map) userMessage ??= ChatMessage.fromJson(um.cast());
     return true;
+  }
+
+  void _pause(Map<String, dynamic> d) {
+    needsApproval = true;
+    pending = PendingAction.fromJson(d);
+  }
+
+  /// Forgets the pause once the user's decision was accepted; the rest of
+  /// the reply then streams in as usual.
+  void clearPause() {
+    pending = null;
+    needsApproval = false;
   }
 
   bool _final(Map<String, dynamic> f) {

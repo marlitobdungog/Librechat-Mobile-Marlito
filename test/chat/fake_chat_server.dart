@@ -21,6 +21,10 @@ class FakeChatServer implements HttpClientAdapter {
   final List<RequestOptions> requests = [];
   int streamFailuresLeft = 0;
 
+  /// Answers `POST /api/agents/chat/resume`; null means 404.
+  Object? Function(RequestOptions o)? onResume;
+  int resumeStatus = 200;
+
   /// Number of upload requests to refuse before accepting.
   int uploadFailuresLeft = 0;
   int uploadCount = 0;
@@ -108,6 +112,11 @@ class FakeChatServer implements HttpClientAdapter {
           Headers.contentTypeHeader: ['text/event-stream'],
         },
       );
+    }
+    if (p == '/api/agents/chat/resume') {
+      final body = onResume?.call(o);
+      if (body == null) return _json({'error': 'No paused generation'}, 404);
+      return _json(body, resumeStatus);
     }
     if (p.startsWith('/api/agents/chat/status/')) {
       return _json({'active': active});

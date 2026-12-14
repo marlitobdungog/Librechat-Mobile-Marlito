@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'attachments.dart';
 import 'chat_api.dart';
 import 'models.dart';
+import 'pending_action.dart';
 import 'reply_builder.dart';
 
 /// State for one chat screen: history, the reply being streamed, send/stop.
@@ -70,6 +71,17 @@ class ChatController extends ChangeNotifier {
   bool _disposed = false;
 
   bool get busy => live != null;
+
+  /// The reply is paused until the user approves tools or answers a
+  /// question. Null when nothing is waiting, or the shape is unknown.
+  PendingAction? get pendingAction => live?.pending;
+
+  /// True while the user's decision is being sent.
+  bool answering = false;
+
+  /// Whether the reply's stream is still open. A paused reply may outlive
+  /// its stream (dropped connection); answering then reattaches.
+  bool _attached = false;
 
   bool get hasUploading =>
       attachments.any((a) => a.status == AttachmentStatus.uploading);
@@ -274,7 +286,13 @@ class ChatController extends ChangeNotifier {
       error = _message(e);
       _notify();
     }
-    // The stream then ends with a `final` frame marked aborted.
+    // The stream then ends with a `final` frame marked aborted. A paused
+    // reply may have no stream left, so reload it from the server instead.
+    final b = live;
+    if (b != null && !_attached && b.pending != null) {
+      b.clearPause();
+      await _settle(b);
+    }
   }
 
   Future<void> _consume({required bool resume}) async {
@@ -282,6 +300,7 @@ class ChatController extends ChangeNotifier {
     final builder = live!;
     var attempt = 0;
     var isResume = resume;
+    _attached = true;
     while (!_disposed) {
       try {
         final done = Completer<void>();
@@ -313,7 +332,96 @@ class ChatController extends ChangeNotifier {
       await Future<void>.delayed(reconnectDelays[attempt++]);
       isResume = true;
     }
+    _attached = false;
+    // A paused reply stays on screen, waiting for the user, even without a
+    // stream: answering reattaches. Stale objects (an older turn) are ignored.
+    if (!_disposed &&
+        identical(live, builder) &&
+        builder.pending != null &&
+        !builder.isDone) {
+      _notify();
+      return;
+    }
     await _settle(builder);
+  }
+
+  /// Approves or denies every tool call in the pending approval. With
+  /// [always], the same tools run without asking for the rest of the chat
+  /// (only offered when the server allows it).
+  Future<void> decideTools({required bool approve, bool always = false}) {
+    final p = pendingAction;
+    if (p == null || !p.isToolApproval) return Future.value();
+    return _answer(
+      p,
+      decisions: [
+        for (final t in p.tools)
+          {
+            'tool_call_id': t.toolCallId,
+            'decision': approve ? 'approve' : 'reject',
+            if (approve && always) 'scope': 'session',
+          },
+      ],
+    );
+  }
+
+  /// Answers the agent's question(s). For one question pass [answer]; for a
+  /// batch pass [answers] keyed by question id.
+  Future<void> answerQuestion({String? answer, Map<String, String>? answers}) {
+    final p = pendingAction;
+    if (p == null || !p.isQuestion) return Future.value();
+    if (p.batched) {
+      final all =
+          answers ?? (answer == null ? null : {p.questions.first.id!: answer});
+      if (all == null) return Future.value();
+      return _answer(p, answers: all);
+    }
+    final a = answer ?? answers?.values.firstOrNull;
+    if (a == null || a.trim().isEmpty) return Future.value();
+    return _answer(p, answer: a.trim());
+  }
+
+  Future<void> _answer(
+    PendingAction p, {
+    List<Map<String, dynamic>>? decisions,
+    String? answer,
+    Map<String, String>? answers,
+  }) async {
+    final builder = live;
+    final t = _turn;
+    if (answering || builder == null || t == null) return;
+    answering = true;
+    error = null;
+    _notify();
+    try {
+      await api.resume(
+        conversationId: p.conversationId ?? t.conversationId,
+        actionId: p.actionId,
+        agentId: p.resumeAgentId ?? agentId,
+        generationCreatedAt: t.generationCreatedAt,
+        decisions: decisions,
+        answer: answer,
+        answers: answers,
+      );
+      if (!identical(live, builder)) return;
+      builder.clearPause();
+      // The rest of the reply arrives on the open stream, or on a new one.
+      if (!_attached) unawaited(_consume(resume: true));
+    } on ChatApiException catch (e) {
+      if (!identical(live, builder)) return;
+      error = e.statusCode == 409
+          ? 'That request is no longer waiting (it expired or was answered elsewhere).'
+          : e.message;
+      if (e.statusCode == 409) {
+        // Find out what the server has now.
+        builder.clearPause();
+        if (!_attached) unawaited(_consume(resume: true));
+      }
+    } on Exception catch (e) {
+      error = _message(e);
+    } finally {
+      answering = false;
+      _notify();
+    }
   }
 
   Future<void> _settle(ReplyBuilder b) async {
@@ -347,6 +455,7 @@ class ChatController extends ChangeNotifier {
     }
     if (b.error != null) error = b.error;
     if (b.needsApproval) {
+      // Only for a pause this app cannot show (a newer server shape).
       error = 'This agent is waiting for your approval. Open the chat on the web to continue.';
     }
     pendingUser = null;
