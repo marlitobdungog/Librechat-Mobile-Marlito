@@ -31,7 +31,12 @@ class AgentChatsScreen extends StatelessWidget {
         titleSpacing: 0,
         title: Row(
           children: [
-            InitialsAvatar(name: agent.name, size: 36),
+            AgentAvatar(
+              name: agent.name,
+              api: hub.api,
+              avatarUrl: agent.avatarUrl,
+              size: 36,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(

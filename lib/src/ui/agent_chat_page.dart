@@ -84,6 +84,7 @@ class _AgentChatPageState extends State<AgentChatPage> {
     key: ObjectKey(_c),
     controller: _c,
     agentName: widget.agent.name,
+    avatarUrl: widget.agent.avatarUrl,
     onNewChat: _newChat,
     onHistory: _history,
   );

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/agent_visibility.dart';
 import '../chat/chat_hub.dart';
 import '../chat/models.dart';
+import '../chat/unread_tracker.dart';
 import 'avatar.dart';
 import 'chat_format.dart';
 
@@ -13,6 +14,7 @@ class AgentListScreen extends StatefulWidget {
     super.key,
     required this.hub,
     required this.visibility,
+    this.unread,
     required this.onOpenAgent,
     required this.onSignOut,
     this.userLabel,
@@ -21,6 +23,9 @@ class AgentListScreen extends StatefulWidget {
 
   final ChatHub hub;
   final AgentVisibility visibility;
+
+  /// Marks agents with something new; no marks when null.
+  final UnreadTracker? unread;
   final void Function(Agent) onOpenAgent;
   final Future<void> Function() onSignOut;
   final String? userLabel;
@@ -57,7 +62,11 @@ class _AgentListScreenState extends State<AgentListScreen> {
         ],
       ),
       body: ListenableBuilder(
-        listenable: Listenable.merge([widget.hub, widget.visibility]),
+        listenable: Listenable.merge([
+          widget.hub,
+          widget.visibility,
+          ?widget.unread,
+        ]),
         builder: (context, _) {
           final hub = widget.hub;
           if (!hub.loaded) {
@@ -204,6 +213,7 @@ class _AgentListScreenState extends State<AgentListScreen> {
     final scheme = Theme.of(context).colorScheme;
     final latest = widget.hub.latestFor(a.id);
     final subtitle = latest?.title ?? 'No chats yet';
+    final isNew = widget.unread?.isUnread(a.id, latest) ?? false;
     return InkWell(
       onTap: () => widget.onOpenAgent(a),
       onLongPress: () => _menu(a, hidden, isSubagent),
@@ -213,7 +223,12 @@ class _AgentListScreenState extends State<AgentListScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              InitialsAvatar(name: a.name, size: 56),
+              AgentAvatar(
+                name: a.name,
+                api: widget.hub.api,
+                avatarUrl: a.avatarUrl,
+                size: 56,
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -235,12 +250,27 @@ class _AgentListScreenState extends State<AgentListScreen> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 15,
-                        color: scheme.onSurfaceVariant,
+                        color: isNew
+                            ? scheme.onSurface
+                            : scheme.onSurfaceVariant,
+                        fontWeight: isNew ? FontWeight.w600 : FontWeight.w400,
                       ),
                     ),
                   ],
                 ),
               ),
+              if (isNew && !hidden) ...[
+                const SizedBox(width: 8),
+                Container(
+                  key: const ValueKey('unread-dot'),
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: scheme.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
               if (hidden) ...[
                 const SizedBox(width: 8),
                 Text(
