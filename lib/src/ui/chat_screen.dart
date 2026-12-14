@@ -18,6 +18,7 @@ class ChatScreen extends StatefulWidget {
     super.key,
     required this.controller,
     required this.agentName,
+    this.avatarUrl,
     this.onNewChat,
     this.onHistory,
     this.pickFiles = pickAttachments,
@@ -25,6 +26,9 @@ class ChatScreen extends StatefulWidget {
 
   final ChatController controller;
   final String agentName;
+
+  /// The agent's picture path or URL from the server, if it has one.
+  final String? avatarUrl;
 
   /// Header buttons; omitted when null.
   final VoidCallback? onNewChat;
@@ -99,11 +103,22 @@ class _ChatScreenState extends State<ChatScreen> {
     final scheme = Theme.of(context).colorScheme;
     // Newest first for a reversed list.
     final rows = <Widget>[
-      if (c.live != null) _AssistantReply(name: widget.agentName, live: c.live),
+      if (c.live != null)
+        _AssistantReply(
+          name: widget.agentName,
+          api: c.api,
+          avatarUrl: widget.avatarUrl,
+          live: c.live,
+        ),
       for (final m in c.items.reversed.where((m) => !m.isInternal))
         m.isUser
             ? _UserBubble(api: c.api, text: m.displayText, files: m.files)
-            : _AssistantReply(name: widget.agentName, message: m),
+            : _AssistantReply(
+                name: widget.agentName,
+                api: c.api,
+                avatarUrl: widget.avatarUrl,
+                message: m,
+              ),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -133,7 +148,12 @@ class _ChatScreenState extends State<ChatScreen> {
             ),
             Row(
               children: [
-                InitialsAvatar(name: widget.agentName, size: 18),
+                AgentAvatar(
+                  name: widget.agentName,
+                  api: widget.controller.api,
+                  avatarUrl: widget.avatarUrl,
+                  size: 18,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   widget.agentName,
@@ -251,9 +271,17 @@ class _UserBubble extends StatelessWidget {
 /// An assistant reply: tool steps, then text. Either a settled [message] or
 /// a [live] one still streaming.
 class _AssistantReply extends StatelessWidget {
-  const _AssistantReply({required this.name, this.message, this.live});
+  const _AssistantReply({
+    required this.name,
+    required this.api,
+    this.avatarUrl,
+    this.message,
+    this.live,
+  });
 
   final String name;
+  final ChatApi api;
+  final String? avatarUrl;
   final ChatMessage? message;
   final ReplyBuilder? live;
 
@@ -280,7 +308,7 @@ class _AssistantReply extends StatelessWidget {
       children: [
         Row(
           children: [
-            InitialsAvatar(name: name, size: 26),
+            AgentAvatar(name: name, api: api, avatarUrl: avatarUrl, size: 26),
             const SizedBox(width: 8),
             Text(
               name,

@@ -39,11 +39,15 @@ class ServerImage extends StatelessWidget {
     required this.api,
     required this.path,
     this.fit = BoxFit.cover,
+    this.onError,
   });
 
   final ChatApi api;
   final String path;
   final BoxFit fit;
+
+  /// Shown instead of the broken-image icon when the download fails.
+  final WidgetBuilder? onError;
 
   @override
   Widget build(BuildContext context) {
@@ -52,6 +56,7 @@ class ServerImage extends StatelessWidget {
       future: _ImageCache.get(api, path),
       builder: (context, snap) {
         if (snap.hasError || (snap.hasData && snap.data!.isEmpty)) {
+          if (onError != null) return onError!(context);
           return ColoredBox(
             color: scheme.surfaceContainerHigh,
             child: Center(

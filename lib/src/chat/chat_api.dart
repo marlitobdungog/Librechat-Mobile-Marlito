@@ -178,7 +178,14 @@ class ChatApi {
   /// with a plain image URL.
   Future<Uint8List> fetchBytes(String path) async {
     try {
-      final res = await _dio.get<List<int>>(
+      // An absolute URL on another host (an avatar on S3 or a CDN) must not
+      // receive our bearer token, so it goes through a plain client.
+      final uri = Uri.tryParse(path);
+      final foreign =
+          uri != null &&
+          uri.hasScheme &&
+          uri.host != Uri.parse(_dio.options.baseUrl).host;
+      final res = await (foreign ? Dio() : _dio).get<List<int>>(
         path,
         options: Options(responseType: ResponseType.bytes),
       );

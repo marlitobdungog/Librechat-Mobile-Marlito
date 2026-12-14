@@ -213,7 +213,12 @@ class _AgentListScreenState extends State<AgentListScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           child: Row(
             children: [
-              InitialsAvatar(name: a.name, size: 56),
+              AgentAvatar(
+                name: a.name,
+                api: widget.hub.api,
+                avatarUrl: a.avatarUrl,
+                size: 56,
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(

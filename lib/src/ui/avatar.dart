@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/chat_api.dart';
+import 'attachment_widgets.dart';
+
 /// Initials in a coloured circle, colour picked from the name so an agent
 /// always looks the same. Palette from the v1 mockups.
 class InitialsAvatar extends StatelessWidget {
@@ -47,6 +50,37 @@ class InitialsAvatar extends StatelessWidget {
           fontWeight: FontWeight.w700,
           fontSize: size * 0.36,
         ),
+      ),
+    );
+  }
+}
+
+/// The agent's picture from the server, or initials when it has none (or the
+/// picture can't be loaded).
+class AgentAvatar extends StatelessWidget {
+  const AgentAvatar({
+    super.key,
+    required this.name,
+    required this.api,
+    this.avatarUrl,
+    this.size = 40,
+  });
+
+  final String name;
+  final ChatApi? api;
+  final String? avatarUrl;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final initials = InitialsAvatar(name: name, size: size);
+    final url = avatarUrl;
+    if (api == null || url == null || url.isEmpty) return initials;
+    return ClipOval(
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: ServerImage(api: api!, path: url, onError: (_) => initials),
       ),
     );
   }
