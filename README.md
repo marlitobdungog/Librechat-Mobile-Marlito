@@ -1,4 +1,4 @@
-# LibreChat Mobile
+# Orbit (LibreChat Mobile)
 
 A native Flutter app for a self-hosted [LibreChat](https://github.com/danny-avila/LibreChat) server.
 It talks to LibreChat's own web API, pinned to upstream commit `bb78404`.
