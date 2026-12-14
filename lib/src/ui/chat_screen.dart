@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../chat/artifacts.dart';
 import '../chat/attachments.dart';
+import '../chat/citations.dart';
 import '../chat/chat_api.dart';
 import '../chat/chat_controller.dart';
 import '../chat/models.dart';
@@ -301,6 +302,7 @@ class _AssistantReply extends StatelessWidget {
         .join('\n\n')
         .trim();
     if (text.isEmpty && message != null) text = message!.text;
+    text = stripCitations(text, streaming: streaming).trim();
     final stopped = (live?.aborted ?? false) || (message?.unfinished ?? false);
 
     return Column(
