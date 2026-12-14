@@ -1,9 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../chat/artifacts.dart';
+import 'save_file.dart';
 
 /// A compact card for a LibreChat artifact; tap opens a viewer.
 class ArtifactCard extends StatelessWidget {
@@ -156,6 +159,47 @@ class _ArtifactViewerState extends State<ArtifactViewer> {
     ),
   );
 
+  Widget _download(BuildContext context) {
+    final a = widget.artifact;
+    final name = safeName(a.title);
+    Future<void> save(
+      String ext,
+      String mime,
+      Future<List<int>> Function() b,
+    ) async {
+      final bytes = Uint8List.fromList(await b());
+      if (!context.mounted) return;
+      await saveBytes(context, name: name, ext: ext, mime: mime, bytes: bytes);
+    }
+
+    Future<List<int>> code() async => utf8.encode(a.code);
+    return PopupMenuButton<String>(
+      tooltip: 'Download',
+      icon: const Icon(Icons.download_outlined),
+      onSelected: (v) {
+        switch (v) {
+          case 'png':
+            save('png', 'image/png', () => svgToPng(a.code));
+          case 'svg':
+            save('svg', 'image/svg+xml', code);
+          case 'html':
+            save('html', 'text/html', code);
+          default:
+            save('txt', 'text/plain', code);
+        }
+      },
+      itemBuilder: (_) => [
+        if (a.isSvg) ...const [
+          PopupMenuItem(value: 'png', child: Text('Save as image (PNG)')),
+          PopupMenuItem(value: 'svg', child: Text('Save as SVG file')),
+        ] else if (a.isHtml)
+          const PopupMenuItem(value: 'html', child: Text('Save as HTML file'))
+        else
+          const PopupMenuItem(value: 'txt', child: Text('Save as text file')),
+      ],
+    );
+  }
+
   Widget _preview() {
     final a = widget.artifact;
     if (a.isSvg) {
@@ -175,6 +219,7 @@ class _ArtifactViewerState extends State<ArtifactViewer> {
       appBar: AppBar(
         title: Text(a.title),
         actions: [
+          _download(context),
           IconButton(
             tooltip: 'Copy code',
             icon: const Icon(Icons.copy_outlined),

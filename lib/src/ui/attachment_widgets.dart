@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/attachments.dart';
 import '../chat/chat_api.dart';
 import '../chat/models.dart';
+import 'save_file.dart';
 
 /// Downloaded images by server path, so scrolling a long chat does not
 /// fetch the same picture again. Small on purpose.
@@ -170,6 +171,30 @@ class _ImageViewer extends StatelessWidget {
       backgroundColor: Colors.black,
       foregroundColor: Colors.white,
       title: Text(file.filename, style: const TextStyle(fontSize: 15)),
+      actions: [
+        Builder(
+          builder: (context) => IconButton(
+            tooltip: 'Download',
+            icon: const Icon(Icons.download_outlined),
+            onPressed: () async {
+              final bytes = await _ImageCache.get(api, file.filepath!);
+              if (!context.mounted) return;
+              final dot = file.filename.lastIndexOf('.');
+              final ext = dot > 0 ? file.filename.substring(dot + 1) : 'png';
+              final base = dot > 0
+                  ? file.filename.substring(0, dot)
+                  : file.filename;
+              await saveBytes(
+                context,
+                name: base,
+                ext: ext,
+                mime: file.type.isNotEmpty ? file.type : 'image/png',
+                bytes: bytes,
+              );
+            },
+          ),
+        ),
+      ],
     ),
     body: InteractiveViewer(
       maxScale: 5,
