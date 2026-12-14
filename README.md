@@ -12,7 +12,8 @@ It talks to LibreChat's own web API, pinned to upstream commit `bb78404`.
 - [x] Subagents hidden from the agent list automatically; long-press to hide or show any agent (kept on the phone only)
 - [x] Chat with streaming, tool steps, markdown, stop, reconnect/resume
 - [x] Attach photos, camera shots and files (up to 10 per message), shown in the chat like on the web
-- [ ] File uploads, edit/regenerate, tool approvals (open those chats on the web)
+- [x] Tool approvals (Approve / Deny / Always allow in this chat) and answering the agent's questions, in the chat
+- [ ] Edit/regenerate (open those chats on the web)
 
 ## How auth works
 

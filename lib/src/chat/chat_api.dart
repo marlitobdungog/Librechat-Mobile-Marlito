@@ -233,6 +233,45 @@ class ChatApi {
     );
   }
 
+  /// Answers a paused reply, the way the web app does
+  /// (`POST /api/agents/chat/resume`). Send either tool [decisions] or a
+  /// question [answer] / batched [answers]. The rest of the reply then
+  /// streams on the same stream id. The server checks that the agent and
+  /// endpoint match the paused run, so they must be the original ones.
+  Future<StartResult> resume({
+    required String conversationId,
+    required String actionId,
+    required String agentId,
+    int? generationCreatedAt,
+    List<Map<String, dynamic>>? decisions,
+    String? answer,
+    Map<String, String>? answers,
+  }) async {
+    final res = await _request(
+      () => _dio.post<dynamic>(
+        '/api/agents/chat/resume',
+        data: {
+          'conversationId': conversationId,
+          'endpoint': 'agents',
+          'agent_id': agentId,
+          'actionId': actionId,
+          'generationCreatedAt': ?generationCreatedAt,
+          'isTemporary': false,
+          'decisions': ?decisions,
+          'answer': ?answer,
+          'answers': ?answers,
+        },
+      ),
+    );
+    final m = res is Map ? res : const {};
+    return StartResult(
+      streamId: (m['streamId'] ?? conversationId).toString(),
+      conversationId: (m['conversationId'] ?? conversationId).toString(),
+      status: (m['status'] ?? 'resuming').toString(),
+      generationCreatedAt: generationCreatedAt,
+    );
+  }
+
   /// Whether a reply is still being generated for [conversationId].
   Future<bool> isActive(String conversationId) async {
     final res = await _get('/api/agents/chat/status/$conversationId');

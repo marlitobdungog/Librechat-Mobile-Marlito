@@ -90,10 +90,88 @@ void main() {
     expect((b.parts.single as TextPart).text, 'Hello world');
   });
 
-  test('pending action is flagged', () {
-    final b = ReplyBuilder()
-      ..apply('message', '{"event":"on_pending_action","data":{}}');
-    expect(b.needsApproval, isTrue);
+  group('pending actions', () {
+    Future<ReplyBuilder> replay(String fixture) async {
+      final b = ReplyBuilder();
+      final events = await parseSse(
+        Stream.value(File('test/fixtures/$fixture').readAsBytesSync()),
+      ).toList();
+      for (final e in events) {
+        b.apply(e.event, e.data);
+      }
+      return b;
+    }
+
+    test('a tool approval from a real stream', () async {
+      final b = await replay('stream_approval_paused.sse');
+      final p = b.pending!;
+      expect(b.isDone, isFalse);
+      expect(p.isToolApproval, isTrue);
+      expect(p.actionId, '3c443c7e-e55a-4ae1-85b2-651e323f8e5c');
+      expect(p.resumeAgentId, 'agent_RxPucGMSyQe51KIWcxPNV');
+      expect(p.expiresAt, isNotNull);
+      final t = p.tools.single;
+      expect(t.toolCallId, 'call_1');
+      expect(t.name, 'calculator');
+      expect(t.arguments, contains('"input": "2+2"'));
+      expect(t.allowed, contains('reject'));
+      expect(p.canAllowAlways, isFalse);
+    });
+
+    test('a batched question from a reattach snapshot', () async {
+      final b = await replay('stream_question_sync.sse');
+      final p = b.pending!;
+      expect(p.isQuestion, isTrue);
+      expect(p.batched, isTrue);
+      expect(p.questions.map((q) => q.id), ['dates', 'checkout']);
+      expect(p.questions.first.header, 'Dates');
+      expect(p.questions.first.options.map((o) => o.value), ['yes', 'no']);
+      expect(p.questions.last.options, isEmpty);
+    });
+
+    test('a single question, MCP tool names and allow-always', () {
+      final b = ReplyBuilder()
+        ..apply('message', '''{"event":"on_pending_action","data":{
+          "actionId":"a1","streamId":"s",
+          "payload":{"type":"ask_user_question","question":{
+            "question":"Which day?","multiSelect":true,
+            "options":[{"label":"Mon","value":"mon"}]}}}}''');
+      expect(b.pending!.batched, isFalse);
+      expect(b.pending!.questions.single.multiSelect, isTrue);
+
+      b.apply(
+        'message',
+        '''{"event":"on_pending_action","data":{
+        "actionId":"a2","streamId":"s",
+        "payload":{"type":"tool_approval",
+          "action_requests":[{"tool_call_id":"c1","name":"create_event_mcp_calendar",
+            "arguments":"{\\"day\\":27}"}],
+          "review_configs":[{"tool_call_id":"c1","action_name":"x",
+            "allowed_decisions":["approve","reject"],"allow_always":true}]}}}''',
+      );
+      final t = b.pending!.tools.single;
+      expect(t.displayName, 'create_event');
+      expect(t.arguments, contains('"day": 27'));
+      expect(b.pending!.canAllowAlways, isTrue);
+    });
+
+    test('an unknown pause shape still flags the reply', () {
+      final b = ReplyBuilder()
+        ..apply('message', '{"event":"on_pending_action","data":{}}');
+      expect(b.needsApproval, isTrue);
+      expect(b.pending, isNull);
+    });
+
+    test('a snapshot without a pause clears one answered elsewhere', () async {
+      final b = await replay('stream_question_sync.sse');
+      expect(b.pending, isNotNull);
+      b.apply(
+        'message',
+        '{"sync":true,"resumeState":{"aggregatedContent":[]}}',
+      );
+      expect(b.pending, isNull);
+      expect(b.needsApproval, isFalse);
+    });
   });
 
   group('linearize', () {

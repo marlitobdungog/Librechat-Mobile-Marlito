@@ -1,0 +1,30 @@
+event: message
+data: {"created":true,"message":{"messageId":"a7396534-1e0f-4af7-ba87-1f49d4055a9b","parentMessageId":"00000000-0000-0000-0000-000000000000","conversationId":"1e84e140-cd82-4e25-8ed4-8fd0237bcf33","sender":"User","text":"calc 2+2","isCreatedByUser":true},"streamId":"1e84e140-cd82-4e25-8ed4-8fd0237bcf33","turn":{"responseMessageId":"ccc9b6a6-94aa-4f88-bf33-68afea402a8d"}}
+
+event: message
+data: {"event":"on_context_usage","data":{"runId":"ccc9b6a6-94aa-4f88-bf33-68afea402a8d","agentId":"agent_RxPucGMSyQe51KIWcxPNV","breakdown":{"maxContextTokens":30400,"instructionTokens":886,"systemMessageTokens":4,"dynamicInstructionTokens":0,"toolSchemaTokens":882,"summaryTokens":0,"toolCount":2,"messageCount":1,"messageTokens":18,"availableForMessages":27994,"toolTokenCounts":{"ask_user_question":776,"calculator":106},"toolMessageTokens":0},"contextBudget":28880,"effectiveInstructionTokens":886,"prePruneContextTokens":15,"remainingContextTokens":27976,"calibrationRatio":1}}
+
+event: message
+data: {"event":"on_run_step","data":{"stepIndex":0,"id":"step_fxPi-soH__nyNen-BfPCG","type":"message_creation","index":0,"stepDetails":{"type":"message_creation","message_creation":{"message_id":"msg_lXxF7wiJRtGsBvDtZOhUs"}},"usage":null,"status":"in_progress","runId":"ccc9b6a6-94aa-4f88-bf33-68afea402a8d","created_at":1797240053667}}
+
+event: message
+data: {"event":"on_run_step_closed","data":{"id":"step_fxPi-soH__nyNen-BfPCG","index":0,"type":"message_creation","status":"completed","closed_at":1797240053669,"created_at":1797240053667,"runId":"ccc9b6a6-94aa-4f88-bf33-68afea402a8d","stepIndex":0}}
+
+event: message
+data: {"event":"on_run_step","data":{"stepIndex":1,"id":"step_1IVxRS7ZDBFPSepiaVPst","type":"tool_calls","index":1,"stepDetails":{"type":"tool_calls","tool_calls":[{"name":"calculator","id":"call_1","args":{},"type":"tool_call"}]},"usage":null,"status":"in_progress","runId":"ccc9b6a6-94aa-4f88-bf33-68afea402a8d","roundId":"step_1IVxRS7ZDBFPSepiaVPst","created_at":1797240053669}}
+
+event: message
+data: {"event":"on_tool_preparation","data":{"id":"step_1IVxRS7ZDBFPSepiaVPst","index":0,"toolCallId":"call_1","observed_at":1797240053665}}
+
+event: message
+data: {"event":"on_run_step_delta","data":{"id":"step_1IVxRS7ZDBFPSepiaVPst","delta":{"type":"tool_calls","tool_calls":[{"name":"calculator","args":"","id":"call_1","index":0,"type":"tool_call_chunk"}]},"observed_at":1797240053665}}
+
+event: message
+data: {"event":"on_tool_preparation","data":{"id":"step_1IVxRS7ZDBFPSepiaVPst","index":0,"observed_at":1797240053672}}
+
+event: message
+data: {"event":"on_run_step_delta","data":{"id":"step_1IVxRS7ZDBFPSepiaVPst","delta":{"type":"tool_calls","tool_calls":[{"args":"{\"input\":\"2+2\"}","index":0,"type":"tool_call_chunk"}]},"observed_at":1797240053672}}
+
+event: message
+data: {"event":"on_pending_action","data":{"actionId":"3c443c7e-e55a-4ae1-85b2-651e323f8e5c","streamId":"1e84e140-cd82-4e25-8ed4-8fd0237bcf33","conversationId":"1e84e140-cd82-4e25-8ed4-8fd0237bcf33","runId":"","responseMessageId":"ccc9b6a6-94aa-4f88-bf33-68afea402a8d","payload":{"type":"tool_approval","hook_session_id":"ccc9b6a6-94aa-4f88-bf33-68afea402a8d","action_requests":[{"tool_call_id":"call_1","name":"calculator","arguments":{"input":"2+2"}}],"review_configs":[{"action_name":"calculator","tool_call_id":"call_1","allowed_decisions":["approve","reject","edit","respond"]}]},"createdAt":1797240053741,"expiresAt":1797326453741,"interruptId":"46064f4b116fdceca9de2792bb6f67eb","threadId":"1e84e140-cd82-4e25-8ed4-8fd0237bcf33","resumeAgentId":"agent_RxPucGMSyQe51KIWcxPNV"}}
+

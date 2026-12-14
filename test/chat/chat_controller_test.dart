@@ -141,6 +141,136 @@ void main() {
     expect(c.busy, isFalse);
   });
 
+  group('paused for approval', () {
+    final paused = File('test/fixtures/stream_approval_paused.sse')
+        .readAsStringSync();
+    final resumed = File('test/fixtures/stream_approval_resumed.sse')
+        .readAsStringSync();
+
+    Future<void> until(bool Function() ok) async {
+      for (var i = 0; i < 200 && !ok(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(ok(), isTrue);
+    }
+
+    test('a dropped stream keeps the approval; approving reattaches and '
+        'finishes the reply', () async {
+      // The stream ends right after the pause (like a phone losing signal).
+      server.streamBody = paused;
+      server.onResume = (o) {
+        server.streamBody = resumed;
+        return {
+          'streamId': 'conv-1',
+          'conversationId': 'conv-1',
+          'status': 'resuming',
+        };
+      };
+      final c = controller();
+      await c.send('calc 2+2');
+      expect(c.busy, isTrue, reason: 'still waiting for the user');
+      expect(c.error, isNull, reason: 'no "open the web" banner');
+      expect(c.pendingAction!.tools.single.name, 'calculator');
+
+      await c.decideTools(approve: true);
+      final body =
+          server.requests
+                  .lastWhere((r) => r.path == '/api/agents/chat/resume')
+                  .data
+              as Map;
+      expect(body['actionId'], '3c443c7e-e55a-4ae1-85b2-651e323f8e5c');
+      expect(body['agent_id'], 'agent_RxPucGMSyQe51KIWcxPNV');
+      expect(body['endpoint'], 'agents');
+      expect(body['conversationId'], '1e84e140-cd82-4e25-8ed4-8fd0237bcf33');
+      expect(body['generationCreatedAt'], 1);
+      expect(body['decisions'], [
+        {'tool_call_id': 'call_1', 'decision': 'approve'},
+      ]);
+
+      await until(() => !c.busy);
+      expect(c.error, isNull);
+      expect(c.pendingAction, isNull);
+      expect(c.messages.last.displayText, 'Tool said: 4');
+      final streams = server.requests
+          .where((r) => r.path.startsWith('/api/agents/chat/stream/'))
+          .toList();
+      expect(streams.last.queryParameters['resume'], true);
+      c.dispose();
+    });
+
+    test('deny sends reject, and always-allow sends a session scope', () async {
+      server.streamBody = paused;
+      final sent = <Object?>[];
+      server.onResume = (o) {
+        sent.add((o.data as Map)['decisions']);
+        return {'streamId': 'conv-1', 'status': 'resuming'};
+      };
+      final c = controller();
+      await c.send('calc 2+2');
+      await c.decideTools(approve: false);
+      expect(sent.last, [
+        {'tool_call_id': 'call_1', 'decision': 'reject'},
+      ]);
+      c.dispose();
+
+      final d = controller();
+      await d.send('calc 2+2');
+      await d.decideTools(approve: true, always: true);
+      expect(sent.last, [
+        {'tool_call_id': 'call_1', 'decision': 'approve', 'scope': 'session'},
+      ]);
+      d.dispose();
+    });
+
+    test('an answer the server no longer wants explains why', () async {
+      server.streamBody = paused;
+      server.resumeStatus = 409;
+      server.onResume = (o) {
+        server.streamBody = resumed;
+        return {'error': 'This decision targets a stale action'};
+      };
+      final c = controller();
+      await c.send('calc 2+2');
+      await c.decideTools(approve: true);
+      expect(c.error, contains('no longer waiting'));
+      await until(() => !c.busy);
+      expect(c.pendingAction, isNull);
+      c.dispose();
+    });
+
+    test('answers to batched questions go out keyed by id', () async {
+      server.streamBody = File('test/fixtures/stream_question_sync.sse')
+          .readAsStringSync();
+      Map? body;
+      server.onResume = (o) {
+        body = o.data as Map;
+        return {'streamId': 'conv-1', 'status': 'resuming'};
+      };
+      final c = controller();
+      await c.send('ask me');
+      expect(c.pendingAction!.questions, hasLength(2));
+      await c.answerQuestion(answers: {'dates': 'yes', 'checkout': 'no'});
+      expect(body!['answers'], {'dates': 'yes', 'checkout': 'no'});
+      expect(body!.containsKey('answer'), isFalse);
+      c.dispose();
+    });
+
+    test('stop while paused with no stream reloads the chat', () async {
+      server.streamBody = paused;
+      final c = controller();
+      await c.send('calc 2+2');
+      expect(c.busy, isTrue);
+      await c.stop();
+      expect(c.busy, isFalse);
+      expect(c.pendingAction, isNull);
+      expect(
+        server.requests.map((r) => r.path),
+        contains('/api/agents/chat/abort'),
+      );
+      c.dispose();
+    });
+  });
+
   group('follow-up after a background sub-agent', () {
     Map<String, dynamic> user() => {
       'messageId': 'u',

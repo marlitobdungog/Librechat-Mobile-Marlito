@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:librechat_mobile/src/auth/auth_models.dart';
@@ -53,6 +55,109 @@ void main() {
     await tester.tap(find.text('calculator · done'));
     await tester.pump();
     expect(find.textContaining('→ 4'), findsOneWidget);
+    c.dispose();
+  });
+
+  Future<void> sendAndWaitForPause(
+    WidgetTester tester,
+    ChatController c,
+    String text,
+  ) async {
+    await tester.enterText(find.byType(TextField), text);
+    await tester.runAsync(() async {
+      await tester.tap(find.byTooltip('Send'));
+      while (c.pendingAction == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    });
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('tool approval: Approve and Deny replace the web banner', (
+    tester,
+  ) async {
+    server.streamBody = File('test/fixtures/stream_approval_paused.sse')
+        .readAsStringSync();
+    final resumed = File('test/fixtures/stream_approval_resumed.sse')
+        .readAsStringSync();
+    Map? body;
+    server.onResume = (o) {
+      body = o.data as Map;
+      server.streamBody = resumed;
+      return {'streamId': 'conv-1', 'status': 'resuming'};
+    };
+    final c = ChatController(
+      api: api,
+      agentId: 'agent_1',
+      reconnectDelays: const [Duration.zero],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(controller: c, agentName: 'Bruno'),
+      ),
+    );
+    await sendAndWaitForPause(tester, c, 'calc 2+2');
+
+    expect(find.text('Bruno wants to use a tool'), findsOneWidget);
+    expect(find.text('calculator · waiting for you'), findsOneWidget);
+    expect(find.text('Deny'), findsOneWidget);
+    expect(find.textContaining('Open the chat on the web'), findsNothing);
+    // Arguments are one tap away.
+    await tester.tap(find.text('Details'));
+    await tester.pump();
+    expect(find.textContaining('"input": "2+2"'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await tester.tap(find.text('Approve'));
+      while (c.busy) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    });
+    await tester.pumpAndSettle();
+    expect((body!['decisions'] as List).single['decision'], 'approve');
+    expect(find.text('Approve'), findsNothing);
+    expect(find.textContaining('Tool said: 4'), findsOneWidget);
+    c.dispose();
+  });
+
+  testWidgets('questions: tap an option, then type the next answer', (
+    tester,
+  ) async {
+    server.streamBody = File('test/fixtures/stream_question_sync.sse')
+        .readAsStringSync();
+    Map? body;
+    server.onResume = (o) {
+      body = o.data as Map;
+      return {'streamId': 'conv-1', 'status': 'resuming'};
+    };
+    final c = ChatController(
+      api: api,
+      agentId: 'agent_1',
+      reconnectDelays: const [Duration.zero],
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ChatScreen(controller: c, agentName: 'Bruno'),
+      ),
+    );
+    await sendAndWaitForPause(tester, c, 'ask me');
+
+    expect(find.text('Dates · 1 of 2'), findsOneWidget);
+    expect(find.text('Is this for December 27-28, 2026?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ActionChip, 'Yes'));
+    await tester.pump();
+
+    expect(find.text('Question · 2 of 2'), findsOneWidget);
+    expect(find.text('Type your answer below.'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'No, the 29th');
+    await tester.runAsync(() async {
+      await tester.tap(find.byTooltip('Send'));
+      while (body == null) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    });
+    await tester.pump();
+    expect(body!['answers'], {'dates': 'yes', 'checkout': 'No, the 29th'});
     c.dispose();
   });
 

@@ -8,11 +8,13 @@ import '../chat/citations.dart';
 import '../chat/chat_api.dart';
 import '../chat/chat_controller.dart';
 import '../chat/models.dart';
+import '../chat/pending_action.dart';
 import '../chat/reply_builder.dart';
 import 'artifact_card.dart';
 import 'attachment_picker.dart';
 import 'attachment_widgets.dart';
 import 'avatar.dart';
+import 'pending_action_panel.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
@@ -70,8 +72,47 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_scroll.hasClients && _scroll.offset < 80) _scroll.jumpTo(0);
   }
 
+  /// Answers collected so far for a batch of questions, by question id.
+  final Map<String, String> _batch = {};
+  int _batchStep = 0;
+  String? _batchAction;
+
+  /// The question on screen, when the agent is waiting for an answer.
+  AgentQuestion? get _question {
+    final p = c.pendingAction;
+    if (p == null || !p.isQuestion) return null;
+    if (_batchAction != p.actionId) {
+      _batchAction = p.actionId;
+      _batch.clear();
+      _batchStep = 0;
+    }
+    return p.questions[_batchStep.clamp(0, p.questions.length - 1)];
+  }
+
+  void _answer(String text) {
+    final p = c.pendingAction;
+    final value = text.trim();
+    if (p == null || !p.isQuestion || value.isEmpty || c.answering) return;
+    if (!p.batched) {
+      c.answerQuestion(answer: value);
+      return;
+    }
+    _batch[p.questions[_batchStep].id!] = value;
+    if (_batchStep + 1 < p.questions.length) {
+      setState(() => _batchStep++);
+    } else {
+      c.answerQuestion(answers: Map.of(_batch));
+    }
+  }
+
   void _send() {
     final text = _input.text;
+    if (_question != null) {
+      if (text.trim().isEmpty) return;
+      _input.clear();
+      _answer(text);
+      return;
+    }
     if (!c.canSend(text)) return;
     _input.clear();
     c.send(text);
@@ -102,6 +143,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final question = _question;
     // Newest first for a reversed list.
     final rows = <Widget>[
       if (c.live != null)
@@ -199,15 +241,35 @@ class _ChatScreenState extends State<ChatScreen> {
                 style: TextStyle(color: scheme.onErrorContainer),
               ),
             ),
+          if (c.pendingAction case final p? when p.isToolApproval)
+            ToolApprovalPanel(
+              action: p,
+              agentName: widget.agentName,
+              busy: c.answering,
+              onDecide: c.decideTools,
+            ),
+          if (question != null)
+            QuestionPanel(
+              question: question,
+              busy: c.answering,
+              onAnswer: _answer,
+              step: _batchStep + 1,
+              steps: c.pendingAction!.questions.length,
+            ),
           _Composer(
             controller: _input,
-            busy: c.busy,
+            // While a question waits, the composer sends the answer.
+            busy: c.busy && question == null,
             attachments: c.attachments,
             onAttach: c.busy ? null : _attach,
             onRemoveAttachment: c.removeAttachment,
             onRetryAttachment: c.retryAttachment,
-            canSend: c.canSend(_input.text),
-            hint: 'Message ${widget.agentName}',
+            canSend: question != null
+                ? !c.answering && _input.text.trim().isNotEmpty
+                : c.canSend(_input.text),
+            hint: question != null
+                ? 'Type your answer'
+                : 'Message ${widget.agentName}',
             onSend: _send,
             onStop: c.stop,
           ),
@@ -291,6 +353,7 @@ class _AssistantReply extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final parts = live?.parts ?? message!.content;
     final streaming = live != null && !live!.isDone;
+    final waiting = streaming && live!.pending != null;
     final tools = parts
         .whereType<ToolCallPart>()
         .where((t) => !t.isInternal)
@@ -324,7 +387,7 @@ class _AssistantReply extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         if (tools.isNotEmpty) ...[
-          _ToolSteps(tools: tools, streaming: streaming),
+          _ToolSteps(tools: tools, streaming: streaming, waiting: waiting),
           const SizedBox(height: 10),
         ],
         for (final t in thinks)
@@ -333,7 +396,10 @@ class _AssistantReply extends StatelessWidget {
             child: _Thinking(text: t.text),
           ),
         if (text.isEmpty && streaming)
-          Text('Working…', style: TextStyle(color: scheme.onSurfaceVariant))
+          Text(
+            waiting ? 'Waiting for you…' : 'Working…',
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          )
         else if (text.isNotEmpty)
           _Reply(text: text, streaming: streaming),
         if (stopped)
@@ -470,9 +536,16 @@ class _Thinking extends StatelessWidget {
 }
 
 class _ToolSteps extends StatelessWidget {
-  const _ToolSteps({required this.tools, required this.streaming});
+  const _ToolSteps({
+    required this.tools,
+    required this.streaming,
+    this.waiting = false,
+  });
   final List<ToolCallPart> tools;
   final bool streaming;
+
+  /// The reply is paused for the user; unfinished steps are waiting.
+  final bool waiting;
 
   @override
   Widget build(BuildContext context) {
@@ -488,7 +561,7 @@ class _ToolSteps extends StatelessWidget {
         children: [
           for (var i = 0; i < tools.length; i++) ...[
             if (i > 0) Divider(height: 1, color: scheme.outlineVariant),
-            _ToolStep(tool: tools[i], streaming: streaming),
+            _ToolStep(tool: tools[i], streaming: streaming, waiting: waiting),
           ],
         ],
       ),
@@ -497,9 +570,14 @@ class _ToolSteps extends StatelessWidget {
 }
 
 class _ToolStep extends StatefulWidget {
-  const _ToolStep({required this.tool, required this.streaming});
+  const _ToolStep({
+    required this.tool,
+    required this.streaming,
+    this.waiting = false,
+  });
   final ToolCallPart tool;
   final bool streaming;
+  final bool waiting;
 
   @override
   State<_ToolStep> createState() => _ToolStepState();
@@ -517,6 +595,10 @@ class _ToolStepState extends State<_ToolStep> {
         ? ToolStatus.cancelled
         : t.status;
     final (Widget icon, String label) = switch (status) {
+      ToolStatus.running when widget.waiting => (
+        Icon(Icons.pause_circle_outline, size: 18, color: scheme.primary),
+        'waiting for you',
+      ),
       ToolStatus.running => (
         SizedBox.square(
           dimension: 18,
