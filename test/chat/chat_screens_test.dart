@@ -29,7 +29,9 @@ void main() {
     );
   });
 
-  testWidgets('chat screen shows tool step and markdown reply', (tester) async {
+  testWidgets('chat screen hides tool calls and shows the markdown reply', (
+    tester,
+  ) async {
     final c = ChatController(api: api, agentId: 'agent_1');
     await tester.pumpWidget(
       MaterialApp(
@@ -49,12 +51,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('please calc 2+2'), findsWidgets);
-    expect(find.text('calculator · done'), findsOneWidget);
+    expect(find.textContaining('calculator'), findsOneWidget); // reply text
+    expect(find.textContaining('· done'), findsNothing);
     expect(find.textContaining('The calculator says 4.'), findsOneWidget);
-
-    await tester.tap(find.text('calculator · done'));
-    await tester.pump();
-    expect(find.textContaining('→ 4'), findsOneWidget);
     c.dispose();
   });
 
@@ -99,7 +98,8 @@ void main() {
     await sendAndWaitForPause(tester, c, 'calc 2+2');
 
     expect(find.text('Bruno wants to use a tool'), findsOneWidget);
-    expect(find.text('calculator · waiting for you'), findsOneWidget);
+    expect(find.textContaining('calculator · '), findsNothing);
+    expect(find.text('Waiting for you…'), findsOneWidget);
     expect(find.text('Deny'), findsOneWidget);
     expect(find.textContaining('Open the chat on the web'), findsNothing);
     // Arguments are one tap away.

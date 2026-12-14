@@ -331,7 +331,7 @@ class _UserBubble extends StatelessWidget {
   }
 }
 
-/// An assistant reply: tool steps, then text. Either a settled [message] or
+/// An assistant reply: thinking, then text. Either a settled [message] or
 /// a [live] one still streaming.
 class _AssistantReply extends StatelessWidget {
   const _AssistantReply({
@@ -354,10 +354,11 @@ class _AssistantReply extends StatelessWidget {
     final parts = live?.parts ?? message!.content;
     final streaming = live != null && !live!.isDone;
     final waiting = streaming && live!.pending != null;
-    final tools = parts
-        .whereType<ToolCallPart>()
-        .where((t) => !t.isInternal)
-        .toList();
+    // Tool calls are not shown: the app stays a plain conversation. The
+    // reply only says it is still working while a tool runs.
+    final toolRunning = parts.whereType<ToolCallPart>().any(
+      (t) => t.status == ToolStatus.running,
+    );
     final thinks = parts.whereType<ThinkPart>().where((p) => p.text.isNotEmpty);
     var text = parts
         .whereType<TextPart>()
@@ -386,10 +387,6 @@ class _AssistantReply extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 10),
-        if (tools.isNotEmpty) ...[
-          _ToolSteps(tools: tools, streaming: streaming, waiting: waiting),
-          const SizedBox(height: 10),
-        ],
         for (final t in thinks)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -402,6 +399,14 @@ class _AssistantReply extends StatelessWidget {
           )
         else if (text.isNotEmpty)
           _Reply(text: text, streaming: streaming),
+        if (streaming && text.isNotEmpty && (toolRunning || waiting))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text(
+              waiting ? 'Waiting for you…' : 'Working…',
+              style: TextStyle(color: scheme.onSurfaceVariant),
+            ),
+          ),
         if (stopped)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -530,148 +535,6 @@ class _Thinking extends StatelessWidget {
           text,
           style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
         ),
-      ],
-    );
-  }
-}
-
-class _ToolSteps extends StatelessWidget {
-  const _ToolSteps({
-    required this.tools,
-    required this.streaming,
-    this.waiting = false,
-  });
-  final List<ToolCallPart> tools;
-  final bool streaming;
-
-  /// The reply is paused for the user; unfinished steps are waiting.
-  final bool waiting;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLowest,
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (var i = 0; i < tools.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: scheme.outlineVariant),
-            _ToolStep(tool: tools[i], streaming: streaming, waiting: waiting),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _ToolStep extends StatefulWidget {
-  const _ToolStep({
-    required this.tool,
-    required this.streaming,
-    this.waiting = false,
-  });
-  final ToolCallPart tool;
-  final bool streaming;
-  final bool waiting;
-
-  @override
-  State<_ToolStep> createState() => _ToolStepState();
-}
-
-class _ToolStepState extends State<_ToolStep> {
-  bool _open = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final t = widget.tool;
-    // A step still "running" after the reply ended was cut off.
-    final status = (t.status == ToolStatus.running && !widget.streaming)
-        ? ToolStatus.cancelled
-        : t.status;
-    final (Widget icon, String label) = switch (status) {
-      ToolStatus.running when widget.waiting => (
-        Icon(Icons.pause_circle_outline, size: 18, color: scheme.primary),
-        'waiting for you',
-      ),
-      ToolStatus.running => (
-        SizedBox.square(
-          dimension: 18,
-          child: CircularProgressIndicator(
-            strokeWidth: 2.4,
-            color: scheme.primary,
-          ),
-        ),
-        'running…',
-      ),
-      ToolStatus.done => (
-        const Icon(Icons.check, size: 18, color: Color(0xFF15803D)),
-        'done',
-      ),
-      ToolStatus.failed => (
-        Icon(Icons.close, size: 18, color: scheme.error),
-        'failed',
-      ),
-      ToolStatus.cancelled => (
-        Icon(Icons.close, size: 18, color: scheme.onSurfaceVariant),
-        'stopped',
-      ),
-    };
-    final detail = [
-      if (t.args.isNotEmpty) t.args,
-      if (t.output != null && t.output!.isNotEmpty) '→ ${t.output}',
-    ].join('\n');
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        InkWell(
-          onTap: detail.isEmpty ? null : () => setState(() => _open = !_open),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Row(
-                children: [
-                  icon,
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      '${t.name} · $label',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontFamily: 'monospace',
-                      ),
-                    ),
-                  ),
-                  if (detail.isNotEmpty)
-                    Icon(
-                      _open ? Icons.expand_less : Icons.expand_more,
-                      size: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (_open)
-          Container(
-            margin: const EdgeInsets.fromLTRB(40, 0, 12, 12),
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: scheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              detail,
-              style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-            ),
-          ),
       ],
     );
   }
