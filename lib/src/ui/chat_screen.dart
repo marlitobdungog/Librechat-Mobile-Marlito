@@ -345,7 +345,7 @@ class _Reply extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final parts = splitArtifacts(text);
+    final parts = splitArtifacts(text, finished: !streaming);
     if (parts.length == 1 && parts.first is TextSegment) {
       return _Markdown(text: text, streaming: streaming);
     }

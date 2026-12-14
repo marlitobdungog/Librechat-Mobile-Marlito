@@ -28,46 +28,63 @@ class ArtifactCard extends StatelessWidget {
                   ),
                 )
               : null,
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Row(
-              children: [
-                Icon(
-                  a.isSvg ? Icons.image_outlined : Icons.code,
-                  color: scheme.primary,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    Icon(
+                      a.isSvg ? Icons.image_outlined : Icons.code,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            a.title,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Text(
+                            a.complete
+                                ? '${a.kind} · tap to open'
+                                : 'Creating…',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (!a.complete)
+                      const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    else
+                      Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        a.title,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        a.complete ? '${a.kind} · tap to open' : 'Creating…',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+              ),
+              if (a.complete && a.canPreview)
+                ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(14),
+                  ),
+                  child: AspectRatio(
+                    aspectRatio: 0.8,
+                    child: IgnorePointer(child: ArtifactPreview(artifact: a)),
                   ),
                 ),
-                if (!a.complete)
-                  const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                else
-                  Icon(Icons.chevron_right, color: scheme.onSurfaceVariant),
-              ],
-            ),
+            ],
           ),
         ),
       ),
@@ -75,15 +92,16 @@ class ArtifactCard extends StatelessWidget {
   }
 }
 
-class ArtifactViewer extends StatefulWidget {
-  const ArtifactViewer({super.key, required this.artifact});
+/// The rendered artifact: an SVG picture or an HTML page in a webview.
+class ArtifactPreview extends StatefulWidget {
+  const ArtifactPreview({super.key, required this.artifact});
   final ArtifactSegment artifact;
 
   @override
-  State<ArtifactViewer> createState() => _ArtifactViewerState();
+  State<ArtifactPreview> createState() => _ArtifactPreviewState();
 }
 
-class _ArtifactViewerState extends State<ArtifactViewer> {
+class _ArtifactPreviewState extends State<ArtifactPreview> {
   WebViewController? _web;
 
   @override
@@ -104,6 +122,32 @@ class _ArtifactViewerState extends State<ArtifactViewer> {
     }
   }
 
+  @override
+  Widget build(BuildContext context) {
+    final a = widget.artifact;
+    if (a.isSvg) {
+      return Padding(
+        padding: const EdgeInsets.all(8),
+        child: SvgPicture.string(
+          a.code,
+          placeholderBuilder: (_) =>
+              const Center(child: CircularProgressIndicator()),
+        ),
+      );
+    }
+    return WebViewWidget(controller: _web!);
+  }
+}
+
+class ArtifactViewer extends StatefulWidget {
+  const ArtifactViewer({super.key, required this.artifact});
+  final ArtifactSegment artifact;
+
+  @override
+  State<ArtifactViewer> createState() => _ArtifactViewerState();
+}
+
+class _ArtifactViewerState extends State<ArtifactViewer> {
   Widget _code(BuildContext context) => SingleChildScrollView(
     padding: const EdgeInsets.all(14),
     child: SelectableText(
@@ -117,18 +161,10 @@ class _ArtifactViewerState extends State<ArtifactViewer> {
     if (a.isSvg) {
       return InteractiveViewer(
         maxScale: 5,
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: SvgPicture.string(
-              a.code,
-              placeholderBuilder: (_) => const CircularProgressIndicator(),
-            ),
-          ),
-        ),
+        child: Center(child: ArtifactPreview(artifact: a)),
       );
     }
-    return WebViewWidget(controller: _web!);
+    return ArtifactPreview(artifact: a);
   }
 
   @override
