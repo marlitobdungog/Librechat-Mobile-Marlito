@@ -22,6 +22,8 @@ class ChatController extends ChangeNotifier {
       Duration(seconds: 2),
       Duration(seconds: 4),
     ],
+    this.followUpInterval = const Duration(seconds: 3),
+    this.followUpWindow = const Duration(minutes: 10),
   }) : title = title ?? 'New chat',
        _imageSizer =
            imageSizer ??
@@ -30,6 +32,12 @@ class ChatController extends ChangeNotifier {
   final ChatApi api;
   final String agentId;
   final List<Duration> reconnectDelays;
+
+  /// After a reply that handed work to a background sub-agent, the server
+  /// starts another reply by itself once that work finishes. The app checks
+  /// this often, for this long, to pick it up.
+  final Duration followUpInterval;
+  final Duration followUpWindow;
   final ImageSizer _imageSizer;
 
   /// Same default as the web app (`fileLimit` for agents).
@@ -55,6 +63,10 @@ class ChatController extends ChangeNotifier {
 
   StartResult? _turn;
   StreamSubscription<void>? _sub;
+  Timer? _watch;
+  DateTime? _watchUntil;
+  int _ticks = 0;
+  bool _ticking = false;
   bool _disposed = false;
 
   bool get busy => live != null;
@@ -82,6 +94,7 @@ class ChatController extends ChangeNotifier {
     _notify();
     try {
       messages = linearize(await api.getMessages(id));
+      _maybeWatch(recentOnly: true);
       if (await api.isActive(id)) {
         // streamId equals conversationId on bb78404.
         _turn = StartResult(
@@ -103,6 +116,7 @@ class ChatController extends ChangeNotifier {
   Future<void> send(String text) async {
     final body = text.trim();
     if (busy) return;
+    _stopWatching();
     if (hasUploading) {
       error = 'Wait for the files to finish uploading.';
       _notify();
@@ -339,6 +353,81 @@ class ChatController extends ChangeNotifier {
     live = null;
     _turn = null;
     _notify();
+    _maybeWatch();
+  }
+
+  /// True when the newest reply handed work to a background sub-agent.
+  bool get _awaitingBackgroundWork {
+    if (messages.isEmpty) return false;
+    final last = messages.last;
+    return !last.isUser &&
+        last.content.whereType<ToolCallPart>().any((t) => t.isInternal);
+  }
+
+  void _maybeWatch({bool recentOnly = false}) {
+    if (_disposed || !_awaitingBackgroundWork) return;
+    final at = messages.last.createdAt;
+    // A chat reopened long after the fact is not waiting on anything.
+    if (recentOnly &&
+        at != null &&
+        DateTime.now().difference(at) > followUpWindow) {
+      return;
+    }
+    _watchUntil = DateTime.now().add(followUpWindow);
+    _ticks = 0;
+    _watch ??= Timer.periodic(followUpInterval, (_) => _tick());
+  }
+
+  void _stopWatching() {
+    _watch?.cancel();
+    _watch = null;
+    _watchUntil = null;
+  }
+
+  Future<void> _tick() async {
+    final id = conversationId;
+    if (_disposed ||
+        id == null ||
+        busy ||
+        _ticking ||
+        _watchUntil == null ||
+        DateTime.now().isAfter(_watchUntil!)) {
+      if (_watchUntil != null && DateTime.now().isAfter(_watchUntil!)) {
+        _stopWatching();
+      }
+      return;
+    }
+    _ticking = true;
+    try {
+      if (await api.isActive(id)) {
+        if (_disposed || busy) return;
+        _stopWatching();
+        _turn = StartResult(
+          streamId: id,
+          conversationId: id,
+          status: 'resumed',
+        );
+        live = ReplyBuilder();
+        _notify();
+        unawaited(_consume(resume: true));
+        return;
+      }
+      // The follow-up may have finished between two checks; look for it.
+      if (++_ticks % 4 == 0) {
+        final fresh = linearize(await api.getMessages(id));
+        if (_disposed || busy) return;
+        if (fresh.isNotEmpty && fresh.last.id != messages.last.id) {
+          messages = fresh;
+          _stopWatching();
+          _notify();
+          _maybeWatch();
+        }
+      }
+    } on Exception {
+      // Offline or a server hiccup: try again on the next tick.
+    } finally {
+      _ticking = false;
+    }
   }
 
   void _notify() {
@@ -353,6 +442,7 @@ class ChatController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _watch?.cancel();
     _sub?.cancel();
     super.dispose();
   }

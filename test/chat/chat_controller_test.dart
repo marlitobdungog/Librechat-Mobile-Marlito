@@ -141,6 +141,77 @@ void main() {
     expect(c.busy, isFalse);
   });
 
+  group('follow-up after a background sub-agent', () {
+    Map<String, dynamic> user() => {
+      'messageId': 'u',
+      'parentMessageId': noParentId,
+      'isCreatedByUser': true,
+      'text': 'latest news?',
+      'createdAt': '2026-12-13T10:00:00Z',
+    };
+    Map<String, dynamic> started() => {
+      'messageId': 'a1',
+      'parentMessageId': 'u',
+      'isCreatedByUser': false,
+      'text': '',
+      'content': [
+        {
+          'type': 'tool_call',
+          'tool_call': {'id': 't1', 'name': 'subagent', 'args': '{}'},
+        },
+        {'type': 'text', 'text': "I'll look that up."},
+      ],
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    Map<String, dynamic> answer() => {
+      'messageId': 'a2',
+      'parentMessageId': 'a1',
+      'isCreatedByUser': false,
+      'text': '',
+      'content': [
+        {'type': 'text', 'text': 'Here is the news.'},
+      ],
+      'createdAt': '2026-12-13T10:01:00Z',
+    };
+
+    ChatController watching() => ChatController(
+      api: api,
+      agentId: 'agent_1',
+      conversationId: 'conv-1',
+      reconnectDelays: const [Duration.zero],
+      followUpInterval: const Duration(milliseconds: 20),
+      followUpWindow: const Duration(seconds: 5),
+    );
+
+    test('a reply that finished while the chat is open shows up', () async {
+      server.messages = [user(), started()];
+      final c = watching();
+      await c.load();
+      expect(c.messages.last.id, 'a1');
+
+      // The sub-agent finishes and the server writes its follow-up.
+      server.messages = [user(), started(), answer()];
+      for (var i = 0; i < 40 && c.messages.last.id != 'a2'; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(c.messages.last.displayText, 'Here is the news.');
+      c.dispose();
+    });
+
+    test('an ordinary reply does not start any checking', () async {
+      server.messages = [
+        user(),
+        {...answer(), 'messageId': 'a1', 'parentMessageId': 'u'},
+      ];
+      final c = watching();
+      await c.load();
+      server.messages = [user(), started(), answer()];
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(c.messages.last.id, 'a1');
+      c.dispose();
+    });
+  });
+
   group('attachments', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('attach_test'));
