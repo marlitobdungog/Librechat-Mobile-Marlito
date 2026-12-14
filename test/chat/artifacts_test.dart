@@ -29,4 +29,13 @@ void main() {
     expect(a.complete, isFalse);
     expect(a.isHtml, isTrue);
   });
+
+  test('missing closing marker counts as complete once the reply finished', () {
+    const t =
+        ':::artifact{identifier="p" type="text/html" title="Page"}\n```html\n<p>hi</p>\n```';
+    expect((splitArtifacts(t).single as ArtifactSegment).complete, isFalse);
+    final done = splitArtifacts(t, finished: true).single as ArtifactSegment;
+    expect(done.complete, isTrue);
+    expect(done.code, '<p>hi</p>');
+  });
 }

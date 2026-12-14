@@ -45,7 +45,9 @@ class ArtifactSegment extends ReplySegment {
 final _open = RegExp(r'^[ \t]*:::artifact\{([^}\n]*)\}[ \t]*$');
 final _attr = RegExp(r'(\w+)="([^"]*)"');
 
-List<ReplySegment> splitArtifacts(String text) {
+/// [finished] is true once the reply is no longer streaming: an artifact
+/// without a closing `:::` is then treated as complete, as the web does.
+List<ReplySegment> splitArtifacts(String text, {bool finished = false}) {
   if (!text.contains(':::artifact')) return [TextSegment(text)];
   final lines = text.split('\n');
   final out = <ReplySegment>[];
@@ -86,6 +88,14 @@ List<ReplySegment> splitArtifacts(String text) {
         complete = true;
         break;
       }
+      if (t.endsWith(':::') && !t.contains('<')) {
+        // closing marker glued to the end of a line, e.g. "```:::"
+        final before = t.substring(0, t.length - 3).trim();
+        if (before.isEmpty || before == '```') {
+          complete = true;
+          break;
+        }
+      }
       code.add(l);
     }
     out.add(
@@ -93,7 +103,7 @@ List<ReplySegment> splitArtifacts(String text) {
         title: attrs['title'] ?? 'Artifact',
         type: attrs['type'] ?? '',
         code: code.join('\n').trim(),
-        complete: complete,
+        complete: complete || finished,
       ),
     );
   }
