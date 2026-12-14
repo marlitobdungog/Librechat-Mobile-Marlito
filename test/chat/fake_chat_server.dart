@@ -21,6 +21,10 @@ class FakeChatServer implements HttpClientAdapter {
   final List<RequestOptions> requests = [];
   int streamFailuresLeft = 0;
 
+  /// Number of upload requests to refuse before accepting.
+  int uploadFailuresLeft = 0;
+  int uploadCount = 0;
+
   /// Splits the stream into small chunks to exercise the SSE parser.
   int chunkSize = 37;
 
@@ -41,6 +45,38 @@ class FakeChatServer implements HttpClientAdapter {
   ) async {
     requests.add(o);
     final p = o.path;
+    if (p == '/api/files/images' || p == '/api/files') {
+      final form = o.data as FormData;
+      final file = form.files.single.value;
+      final fields = Map.fromEntries(form.fields);
+      if (uploadFailuresLeft > 0) {
+        uploadFailuresLeft--;
+        return _json({'message': 'File type is not supported'}, 400);
+      }
+      final name = Uri.decodeComponent(file.filename ?? 'file');
+      final id = 'srv-${++uploadCount}';
+      final isImage = p == '/api/files/images';
+      return _json({
+        'file_id': id,
+        'temp_file_id': fields['file_id'],
+        'filename': name,
+        'type': file.contentType?.mimeType ?? 'application/octet-stream',
+        'bytes': file.length,
+        'filepath': '${isImage ? '/images' : '/uploads'}/user/${id}__$name',
+        if (isImage) 'width': int.parse(fields['width']!),
+        if (isImage) 'height': int.parse(fields['height']!),
+        'llmDeliveryPath': isImage ? 'provider' : 'text',
+      });
+    }
+    if (p.startsWith('/images/')) {
+      return ResponseBody.fromBytes(
+        base64Decode(_tinyPng),
+        200,
+        headers: {
+          Headers.contentTypeHeader: ['image/png'],
+        },
+      );
+    }
     if (p == '/api/agents/chat/agents') {
       return _json({
         'streamId': 'conv-1',
@@ -114,3 +150,7 @@ class FakeChatServer implements HttpClientAdapter {
   @override
   void close({bool force = false}) {}
 }
+
+/// A 1x1 PNG.
+const _tinyPng =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';

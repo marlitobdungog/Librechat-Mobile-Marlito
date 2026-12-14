@@ -320,6 +320,9 @@ class _BearerInterceptor extends Interceptor {
           : await _client.refresh();
       req.headers['Authorization'] = 'Bearer $token';
       req.extra[_retriedKey] = true;
+      // A sent multipart body is used up; the retry needs a fresh copy.
+      final body = req.data;
+      if (body is FormData) req.data = body.clone();
       handler.resolve(await _client.api.fetch<dynamic>(req));
     } on AuthException catch (e) {
       handler.next(

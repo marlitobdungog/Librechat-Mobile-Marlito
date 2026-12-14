@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 
 import 'models.dart';
@@ -92,6 +94,7 @@ class ChatApi {
     required String text,
     String? conversationId,
     String? parentMessageId,
+    List<FileRef> files = const [],
   }) async {
     final res = await _request(
       () => _dio.post<dynamic>(
@@ -104,6 +107,7 @@ class ChatApi {
           'parentMessageId': parentMessageId ?? noParentId,
           'isContinued': false,
           'isTemporary': false,
+          if (files.isNotEmpty) 'files': [for (final f in files) f.toJson()],
         },
       ),
     );
@@ -117,6 +121,71 @@ class ChatApi {
       responseMessageId: res['responseMessageId'] as String?,
       generationCreatedAt: (res['generationCreatedAt'] as num?)?.toInt(),
     );
+  }
+
+  /// Uploads one file the way the web app does. Images (a known pixel size)
+  /// go to `/api/files/images`, everything else to `/api/files`. The server
+  /// answers with its own `file_id`; [FileRef] carries that one.
+  Future<FileRef> uploadFile({
+    required String path,
+    required String name,
+    required String mimeType,
+    required String fileId,
+    required String agentId,
+    String? conversationId,
+    int? width,
+    int? height,
+    void Function(double progress)? onProgress,
+    CancelToken? cancelToken,
+  }) async {
+    final isImage = width != null && height != null;
+    try {
+      final res = await _dio.post<dynamic>(
+        isImage ? '/api/files/images' : '/api/files',
+        data: FormData.fromMap({
+          'endpoint': 'agents',
+          'endpointType': '',
+          'file': await MultipartFile.fromFile(
+            path,
+            // The web app sends the name URI-encoded; the server decodes it.
+            filename: Uri.encodeComponent(name),
+            contentType: DioMediaType.parse(mimeType),
+          ),
+          'file_id': fileId,
+          'conversationId': ?conversationId,
+          if (isImage) 'width': width.toString(),
+          if (isImage) 'height': height.toString(),
+          'message_file': 'true',
+          'agent_id': agentId,
+        }),
+        cancelToken: cancelToken,
+        onSendProgress: (sent, total) {
+          if (total > 0) onProgress?.call(sent / total);
+        },
+      );
+      final data = res.data;
+      if (data is! Map || (data['file_id'] ?? '').toString().isEmpty) {
+        throw const ChatApiException('The server did not accept the file.');
+      }
+      return FileRef.fromJson(data.cast<String, dynamic>());
+    } on DioException catch (e) {
+      throw _wrap(e);
+    }
+  }
+
+  /// Downloads a file the server stores for this user (e.g. an image
+  /// `filepath`). These routes need the bearer token, so they can't be read
+  /// with a plain image URL.
+  Future<Uint8List> fetchBytes(String path) async {
+    try {
+      final res = await _dio.get<List<int>>(
+        path,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(res.data ?? const []);
+    } on DioException catch (e) {
+      throw _wrap(e);
+    }
   }
 
   /// Streams a running turn. [resume] replays what was missed: the first
@@ -197,6 +266,8 @@ class ChatApi {
     final data = e.response?.data;
     final msg = data is Map && data['message'] is String
         ? data['message'] as String
+        : data is Map && data['error'] is String
+        ? data['error'] as String
         : (e.response == null
               ? 'Could not reach the server.'
               : 'Request failed (${e.response?.statusCode}).');

@@ -164,6 +164,55 @@ class ToolCallPart extends ContentPart {
   bool get isInternal => name == 'subagent' || name.contains('background_task');
 }
 
+/// A file attached to a message, as the server returns it. Images carry
+/// their pixel size.
+class FileRef {
+  const FileRef({
+    required this.fileId,
+    required this.filename,
+    required this.type,
+    this.filepath,
+    this.width,
+    this.height,
+    this.bytes,
+    this.llmDeliveryPath,
+  });
+
+  factory FileRef.fromJson(Map<String, dynamic> j) => FileRef(
+    fileId: (j['file_id'] ?? '').toString(),
+    filename: _str(j['filename']) ?? 'file',
+    type: _str(j['type']) ?? '',
+    filepath: _str(j['filepath']),
+    width: (j['width'] as num?)?.toInt(),
+    height: (j['height'] as num?)?.toInt(),
+    bytes: (j['bytes'] as num?)?.toInt(),
+    llmDeliveryPath: _str(j['llmDeliveryPath']),
+  );
+
+  final String fileId;
+  final String filename;
+  final String type;
+  final String? filepath;
+  final int? width;
+  final int? height;
+  final int? bytes;
+  final String? llmDeliveryPath;
+
+  bool get isImage => type.startsWith('image/');
+
+  /// The shape the web app puts in a message's `files` when sending.
+  Map<String, dynamic> toJson() => {
+    'file_id': fileId,
+    'filepath': ?filepath,
+    'filename': filename,
+    'type': type,
+    'height': ?height,
+    'width': ?width,
+    'bytes': ?bytes,
+    'llmDeliveryPath': ?llmDeliveryPath,
+  };
+}
+
 class ChatMessage {
   ChatMessage({
     required this.id,
@@ -174,6 +223,7 @@ class ChatMessage {
     this.sender,
     this.createdAt,
     this.unfinished = false,
+    this.files = const [],
   }) : content = content ?? [];
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -189,11 +239,17 @@ class ChatMessage {
     sender: _str(j['sender']),
     createdAt: _date(j['createdAt']),
     unfinished: j['unfinished'] == true,
+    files: ((j['files'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((m) => FileRef.fromJson(m.cast<String, dynamic>()))
+        .where((f) => f.fileId.isNotEmpty)
+        .toList(),
   );
 
   final String id;
   final String? parentId;
   final bool isUser;
+  final List<FileRef> files;
   final String text;
   final List<ContentPart> content;
   final String? sender;
