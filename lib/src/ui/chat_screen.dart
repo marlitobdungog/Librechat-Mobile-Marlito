@@ -14,6 +14,7 @@ import 'artifact_card.dart';
 import 'attachment_picker.dart';
 import 'attachment_widgets.dart';
 import 'avatar.dart';
+import 'bruno_banner.dart';
 import 'pending_action_panel.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -48,12 +49,16 @@ class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
 
+  /// Bruno folds away once the reader scrolls up into older messages.
+  bool _brunoFolded = false;
+
   ChatController get c => widget.controller;
 
   @override
   void initState() {
     super.initState();
     c.addListener(_onChange);
+    _scroll.addListener(_onScroll);
     c.load();
   }
 
@@ -63,6 +68,13 @@ class _ChatScreenState extends State<ChatScreen> {
     _input.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    // Hysteresis so it doesn't flicker around the threshold.
+    final folded = _brunoFolded ? _scroll.offset > 40 : _scroll.offset > 120;
+    if (folded != _brunoFolded) setState(() => _brunoFolded = folded);
   }
 
   void _onChange() {
@@ -209,6 +221,19 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
+          if (isBruno(widget.agentName))
+            BrunoBanner(
+              pose: brunoPose(
+                working: c.busy && c.pendingAction == null,
+                emptyChat: rows.isEmpty && !c.loading,
+              ),
+              // Folds on scroll, and while the keyboard is up or the screen
+              // is short, so messages keep the room.
+              visible:
+                  !_brunoFolded &&
+                  MediaQuery.viewInsetsOf(context).bottom == 0 &&
+                  MediaQuery.sizeOf(context).height >= 600,
+            ),
           Expanded(
             child: c.loading
                 ? const Center(child: CircularProgressIndicator())
