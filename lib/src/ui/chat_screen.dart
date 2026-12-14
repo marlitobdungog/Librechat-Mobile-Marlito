@@ -49,16 +49,12 @@ class _ChatScreenState extends State<ChatScreen> {
   final _input = TextEditingController();
   final _scroll = ScrollController();
 
-  /// Bruno folds away once the reader scrolls up into older messages.
-  bool _brunoFolded = false;
-
   ChatController get c => widget.controller;
 
   @override
   void initState() {
     super.initState();
     c.addListener(_onChange);
-    _scroll.addListener(_onScroll);
     c.load();
   }
 
@@ -68,13 +64,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _input.dispose();
     _scroll.dispose();
     super.dispose();
-  }
-
-  void _onScroll() {
-    if (!_scroll.hasClients) return;
-    // Hysteresis so it doesn't flicker around the threshold.
-    final folded = _brunoFolded ? _scroll.offset > 40 : _scroll.offset > 120;
-    if (folded != _brunoFolded) setState(() => _brunoFolded = folded);
   }
 
   void _onChange() {
@@ -221,40 +210,53 @@ class _ChatScreenState extends State<ChatScreen> {
       ),
       body: Column(
         children: [
-          if (isBruno(widget.agentName))
-            BrunoBanner(
-              pose: brunoPose(
-                working: c.busy && c.pendingAction == null,
-                emptyChat: rows.isEmpty && !c.loading,
-              ),
-              // Folds on scroll, and while the keyboard is up or the screen
-              // is short, so messages keep the room.
-              visible:
-                  !_brunoFolded &&
-                  MediaQuery.viewInsetsOf(context).bottom == 0 &&
-                  MediaQuery.sizeOf(context).height >= 600,
-            ),
           Expanded(
-            child: c.loading
-                ? const Center(child: CircularProgressIndicator())
-                : rows.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(32),
-                      child: Text(
-                        'Say hello to ${widget.agentName}.',
-                        style: TextStyle(color: scheme.onSurfaceVariant),
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: c.loading
+                      ? const Center(child: CircularProgressIndicator())
+                      : rows.isEmpty
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Text(
+                              'Say hello to ${widget.agentName}.',
+                              style: TextStyle(color: scheme.onSurfaceVariant),
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          controller: _scroll,
+                          reverse: true,
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
+                          itemCount: rows.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 18),
+                          itemBuilder: (_, i) => rows[i],
+                        ),
+                ),
+                if (isBruno(widget.agentName))
+                  Positioned(
+                    top: 4,
+                    left: 0,
+                    right: 0,
+                    child: Center(
+                      child: BrunoFloat(
+                        pose: brunoPose(
+                          working: c.busy && c.pendingAction == null,
+                          emptyChat: rows.isEmpty && !c.loading,
+                        ),
+                        // Smaller and fainter while the keyboard is up or
+                        // the screen is short, but never gone.
+                        compact:
+                            MediaQuery.viewInsetsOf(context).bottom > 0 ||
+                            MediaQuery.sizeOf(context).height < 600,
                       ),
                     ),
-                  )
-                : ListView.separated(
-                    controller: _scroll,
-                    reverse: true,
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                    itemCount: rows.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 18),
-                    itemBuilder: (_, i) => rows[i],
                   ),
+              ],
+            ),
           ),
           if (c.error != null)
             Container(

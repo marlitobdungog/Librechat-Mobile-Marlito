@@ -47,6 +47,7 @@ void main() {
     String name, {
     Size size = const Size(400, 800),
     bool reduceMotion = false,
+    double keyboard = 0,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
@@ -56,7 +57,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: MediaQuery(
-          data: MediaQueryData(size: size, disableAnimations: reduceMotion),
+          data: MediaQueryData(
+            size: size,
+            disableAnimations: reduceMotion,
+            viewInsets: EdgeInsets.only(bottom: keyboard),
+          ),
           child: ChatScreen(controller: c, agentName: name),
         ),
       ),
@@ -69,7 +74,7 @@ void main() {
     tester,
   ) async {
     await open(tester, 'Bruno');
-    expect(find.byType(BrunoBanner), findsOneWidget);
+    expect(find.byType(BrunoFloat), findsOneWidget);
     expect(find.byType(SvgPicture), findsOneWidget);
     final svg = tester.widget<SvgPicture>(find.byType(SvgPicture));
     expect((svg.bytesLoader as SvgAssetLoader).assetName, BrunoPose.wave.asset);
@@ -77,14 +82,51 @@ void main() {
 
   testWidgets('other agents keep the plain header', (tester) async {
     await open(tester, 'Calc Helper');
-    expect(find.byType(BrunoBanner), findsNothing);
+    expect(find.byType(BrunoFloat), findsNothing);
     expect(find.byType(SvgPicture), findsNothing);
   });
 
-  testWidgets('Bruno folds away on a short screen', (tester) async {
+  double brunoHeight(WidgetTester tester) =>
+      tester.getSize(find.byType(SvgPicture)).height;
+
+  testWidgets('Bruno floats over the messages without taking layout space', (
+    tester,
+  ) async {
+    await open(tester, 'Bruno');
+    final stack = find.ancestor(
+      of: find.byType(BrunoFloat),
+      matching: find.byType(Stack),
+    );
+    expect(stack, findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byType(BrunoFloat),
+        matching: find.byType(IgnorePointer),
+      ),
+      findsWidgets,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(BrunoFloat),
+        matching: find.byType(DecoratedBox),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Bruno stays on a short screen, just smaller', (tester) async {
     await open(tester, 'Bruno', size: const Size(360, 520));
-    final box = tester.getSize(find.byType(AnimatedContainer).first);
-    expect(box.height, 0);
+    expect(find.byType(SvgPicture), findsOneWidget);
+    expect(brunoHeight(tester), 56);
+  });
+
+  testWidgets('Bruno stays visible, smaller, when the keyboard is up', (
+    tester,
+  ) async {
+    await open(tester, 'Bruno', keyboard: 300);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(SvgPicture), findsOneWidget);
+    expect(brunoHeight(tester), 56);
   });
 
   testWidgets('reduced motion: no floating loop is left running', (
