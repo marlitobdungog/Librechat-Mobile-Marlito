@@ -2,11 +2,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/artifacts.dart';
 import '../chat/attachments.dart';
 import '../chat/chat_api.dart';
 import '../chat/chat_controller.dart';
 import '../chat/models.dart';
 import '../chat/reply_builder.dart';
+import 'artifact_card.dart';
 import 'attachment_picker.dart';
 import 'attachment_widgets.dart';
 import 'avatar.dart';
@@ -303,7 +305,7 @@ class _AssistantReply extends StatelessWidget {
         if (text.isEmpty && streaming)
           Text('Working…', style: TextStyle(color: scheme.onSurfaceVariant))
         else if (text.isNotEmpty)
-          _Markdown(text: text, streaming: streaming),
+          _Reply(text: text, streaming: streaming),
         if (stopped)
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -330,6 +332,34 @@ class _AssistantReply extends StatelessWidget {
               },
             ),
           ),
+      ],
+    );
+  }
+}
+
+/// Markdown with artifact blocks shown as cards.
+class _Reply extends StatelessWidget {
+  const _Reply({required this.text, required this.streaming});
+  final String text;
+  final bool streaming;
+
+  @override
+  Widget build(BuildContext context) {
+    final parts = splitArtifacts(text);
+    if (parts.length == 1 && parts.first is TextSegment) {
+      return _Markdown(text: text, streaming: streaming);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < parts.length; i++)
+          switch (parts[i]) {
+            TextSegment(:final text) => _Markdown(
+              text: text,
+              streaming: streaming && i == parts.length - 1,
+            ),
+            final ArtifactSegment a => ArtifactCard(artifact: a),
+          },
       ],
     );
   }
