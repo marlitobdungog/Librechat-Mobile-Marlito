@@ -108,7 +108,12 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(BrunoFloat),
-        matching: find.byType(DecoratedBox),
+        // The thinking dots are circles; nothing else may paint a box.
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is DecoratedBox &&
+              (w.decoration as BoxDecoration).shape != BoxShape.circle,
+        ),
       ),
       findsNothing,
     );
@@ -127,6 +132,57 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byType(SvgPicture), findsOneWidget);
     expect(brunoHeight(tester), 56);
+  });
+
+  Future<void> pumpFloat(
+    WidgetTester tester,
+    BrunoPose pose, {
+    bool reduceMotion = false,
+  }) => tester.pumpWidget(
+    MaterialApp(
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: reduceMotion),
+        child: Center(child: BrunoFloat(pose: pose)),
+      ),
+    ),
+  );
+
+  double dot(WidgetTester tester, int i) => tester
+      .widget<Opacity>(
+        find.ancestor(
+          of: find.byKey(ValueKey('bruno-dot-$i')),
+          matching: find.byType(Opacity),
+        ),
+      )
+      .opacity;
+
+  double dotsShown(WidgetTester tester) => tester
+      .widget<AnimatedOpacity>(find.byKey(const ValueKey('bruno-dots')))
+      .opacity;
+
+  testWidgets('thinking dots pulse in turn while thinking, hidden otherwise', (
+    tester,
+  ) async {
+    await pumpFloat(tester, BrunoPose.idle);
+    expect(dotsShown(tester), 0);
+    await pumpFloat(tester, BrunoPose.thinking);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(dotsShown(tester), 1);
+    final before = [for (var i = 0; i < 3; i++) dot(tester, i)];
+    await tester.pump(const Duration(milliseconds: 300));
+    final after = [for (var i = 0; i < 3; i++) dot(tester, i)];
+    expect(after, isNot(before));
+    expect(after[0], isNot(after[1]));
+    await pumpFloat(tester, BrunoPose.idle);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(dotsShown(tester), 0);
+  });
+
+  testWidgets('reduced motion: thinking dots sit still', (tester) async {
+    await pumpFloat(tester, BrunoPose.thinking, reduceMotion: true);
+    await tester.pumpAndSettle();
+    expect(dotsShown(tester), 1);
+    expect(dot(tester, 0), dot(tester, 1));
   });
 
   testWidgets('reduced motion: no floating loop is left running', (

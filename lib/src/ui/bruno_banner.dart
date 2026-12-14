@@ -48,11 +48,15 @@ class BrunoFloat extends StatefulWidget {
   State<BrunoFloat> createState() => _BrunoFloatState();
 }
 
-class _BrunoFloatState extends State<BrunoFloat>
-    with SingleTickerProviderStateMixin {
+class _BrunoFloatState extends State<BrunoFloat> with TickerProviderStateMixin {
   late final AnimationController _bob = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1600),
+  );
+  // Drives the thinking dots; only runs while Bruno is thinking.
+  late final AnimationController _dots = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
   );
 
   bool _reduceMotion = false;
@@ -66,11 +70,29 @@ class _BrunoFloatState extends State<BrunoFloat>
     } else if (!_bob.isAnimating) {
       _bob.repeat(reverse: true);
     }
+    _syncDots();
+  }
+
+  @override
+  void didUpdateWidget(BrunoFloat old) {
+    super.didUpdateWidget(old);
+    _syncDots();
+  }
+
+  bool get _showDots => widget.pose == BrunoPose.thinking;
+
+  void _syncDots() {
+    if (_showDots && !_reduceMotion) {
+      if (!_dots.isAnimating) _dots.repeat();
+    } else {
+      _dots.stop();
+    }
   }
 
   @override
   void dispose() {
     _bob.dispose();
+    _dots.dispose();
     super.dispose();
   }
 
@@ -95,21 +117,88 @@ class _BrunoFloatState extends State<BrunoFloat>
               ),
               child: child,
             ),
-            child: AnimatedSize(
-              duration: quick,
-              curve: Curves.easeOut,
-              child: AnimatedSwitcher(
-                duration: quick,
-                child: SvgPicture.asset(
-                  widget.pose.asset,
-                  key: ValueKey(widget.pose),
-                  height: height,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedSize(
+                  duration: quick,
+                  curve: Curves.easeOut,
+                  child: AnimatedSwitcher(
+                    duration: quick,
+                    child: SvgPicture.asset(
+                      widget.pose.asset,
+                      key: ValueKey(widget.pose),
+                      height: height,
+                    ),
+                  ),
                 ),
-              ),
+                AnimatedOpacity(
+                  key: const ValueKey('bruno-dots'),
+                  duration: quick,
+                  opacity: _showDots ? 1 : 0,
+                  child: _ThinkingDots(
+                    animation: _dots,
+                    still: _reduceMotion,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// Three dots that pulse one after another. With reduced motion they sit
+/// still instead of pulsing.
+class _ThinkingDots extends StatelessWidget {
+  const _ThinkingDots({
+    required this.animation,
+    required this.still,
+    required this.color,
+  });
+
+  final Animation<double> animation;
+  final bool still;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 14,
+      child: AnimatedBuilder(
+        animation: animation,
+        builder: (_, _) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 3; i++)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3),
+                child: Opacity(
+                  opacity: still ? 0.7 : _level(i),
+                  child: Container(
+                    key: ValueKey('bruno-dot-$i'),
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Each dot peaks a third of a cycle after the one before it.
+  double _level(int i) {
+    final t = (animation.value - i / 3) % 1.0;
+    final wave = t < 0.5 ? t * 2 : (1 - t) * 2;
+    return 0.3 + 0.7 * wave;
   }
 }
