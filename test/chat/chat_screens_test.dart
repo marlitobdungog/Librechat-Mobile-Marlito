@@ -92,12 +92,12 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: ChatScreen(controller: c, agentName: 'Bruno'),
+        home: ChatScreen(controller: c, agentName: 'Helper'),
       ),
     );
     await sendAndWaitForPause(tester, c, 'calc 2+2');
 
-    expect(find.text('Bruno wants to use a tool'), findsOneWidget);
+    expect(find.text('Helper wants to use a tool'), findsOneWidget);
     expect(find.textContaining('calculator · '), findsNothing);
     expect(find.text('Waiting for you…'), findsOneWidget);
     expect(find.text('Deny'), findsOneWidget);
@@ -137,7 +137,7 @@ void main() {
     );
     await tester.pumpWidget(
       MaterialApp(
-        home: ChatScreen(controller: c, agentName: 'Bruno'),
+        home: ChatScreen(controller: c, agentName: 'Helper'),
       ),
     );
     await sendAndWaitForPause(tester, c, 'ask me');
