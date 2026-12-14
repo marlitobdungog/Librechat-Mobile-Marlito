@@ -23,30 +23,36 @@ BrunoPose brunoPose({required bool working, required bool emptyChat}) {
   return BrunoPose.idle;
 }
 
-/// Bruno at the top centre of the chat. Folds away ([visible] false) so it
-/// never pushes messages off a small screen. Floats gently unless the phone
+/// Bruno floating over the top centre of the chat, like ChatGPT's dots.
+///
+/// It has no background and ignores touches, so messages show through and
+/// stay tappable. It never folds away: when the keyboard is up or the screen
+/// is short it just shrinks ([compact]) and turns a little see-through.
+/// It bobs gently (a bit livelier while [pose] is thinking) unless the phone
 /// asks for reduced motion.
-class BrunoBanner extends StatefulWidget {
-  const BrunoBanner({
+class BrunoFloat extends StatefulWidget {
+  const BrunoFloat({
     super.key,
     required this.pose,
-    this.visible = true,
-    this.height = 96,
+    this.compact = false,
+    this.fullHeight = 88,
+    this.compactHeight = 56,
   });
 
   final BrunoPose pose;
-  final bool visible;
-  final double height;
+  final bool compact;
+  final double fullHeight;
+  final double compactHeight;
 
   @override
-  State<BrunoBanner> createState() => _BrunoBannerState();
+  State<BrunoFloat> createState() => _BrunoFloatState();
 }
 
-class _BrunoBannerState extends State<BrunoBanner>
+class _BrunoFloatState extends State<BrunoFloat>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _float = AnimationController(
+  late final AnimationController _bob = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 3200),
+    duration: const Duration(milliseconds: 1600),
   );
 
   bool _reduceMotion = false;
@@ -55,57 +61,51 @@ class _BrunoBannerState extends State<BrunoBanner>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduceMotion = MediaQuery.disableAnimationsOf(context);
-    _syncFloat();
-  }
-
-  @override
-  void didUpdateWidget(BrunoBanner old) {
-    super.didUpdateWidget(old);
-    _syncFloat();
-  }
-
-  void _syncFloat() {
-    final run = widget.visible && !_reduceMotion;
-    if (run && !_float.isAnimating) {
-      _float.repeat(reverse: true);
-    } else if (!run && _float.isAnimating) {
-      _float.stop();
+    if (_reduceMotion) {
+      _bob.stop();
+    } else if (!_bob.isAnimating) {
+      _bob.repeat(reverse: true);
     }
   }
 
   @override
   void dispose() {
-    _float.dispose();
+    _bob.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final fade = _reduceMotion
+    final quick = _reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 250);
-    return ExcludeSemantics(
-      child: AnimatedContainer(
-        duration: _reduceMotion
-            ? Duration.zero
-            : const Duration(milliseconds: 200),
-        curve: Curves.easeOut,
-        height: widget.visible ? widget.height : 0,
-        clipBehavior: Clip.hardEdge,
-        decoration: const BoxDecoration(),
-        alignment: Alignment.center,
-        child: AnimatedBuilder(
-          animation: _float,
-          builder: (_, child) => Transform.translate(
-            offset: Offset(0, -3 * Curves.easeInOut.transform(_float.value)),
-            child: child,
-          ),
-          child: AnimatedSwitcher(
-            duration: fade,
-            child: SvgPicture.asset(
-              widget.pose.asset,
-              key: ValueKey(widget.pose),
-              height: widget.height - 8,
+    final height = widget.compact ? widget.compactHeight : widget.fullHeight;
+    final amplitude = widget.pose == BrunoPose.thinking ? 6.0 : 4.0;
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: AnimatedOpacity(
+          duration: quick,
+          opacity: widget.compact ? 0.8 : 1,
+          child: AnimatedBuilder(
+            animation: _bob,
+            builder: (_, child) => Transform.translate(
+              offset: Offset(
+                0,
+                -amplitude * Curves.easeInOut.transform(_bob.value),
+              ),
+              child: child,
+            ),
+            child: AnimatedSize(
+              duration: quick,
+              curve: Curves.easeOut,
+              child: AnimatedSwitcher(
+                duration: quick,
+                child: SvgPicture.asset(
+                  widget.pose.asset,
+                  key: ValueKey(widget.pose),
+                  height: height,
+                ),
+              ),
             ),
           ),
         ),
