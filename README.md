@@ -8,7 +8,8 @@ It talks to LibreChat's own web API, pinned to upstream commit `bb78404`.
 - [x] Email + password login, session restore, logout
 - [x] Rotating refresh-cookie handling and access-token refresh
 - [x] Agent list as the first page (latest chat under each name, search, pull to refresh)
-- [x] Tap an agent to see its chats (grouped by day) and start a new one
+- [x] Tap an agent to open its latest chat; header New chat and History
+- [x] Subagents hidden from the agent list automatically; long-press to hide or show any agent (kept on the phone only)
 - [x] Chat with streaming, tool steps, markdown, stop, reconnect/resume
 - [ ] File uploads, edit/regenerate, tool approvals (open those chats on the web)
 

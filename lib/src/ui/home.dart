@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/auth_models.dart';
+import '../chat/agent_visibility.dart';
 import '../chat/chat_api.dart';
 import '../chat/chat_hub.dart';
 import '../chat/models.dart';
@@ -26,15 +27,18 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   late final ChatHub _hub = ChatHub(widget.api);
+  final _visibility = AgentVisibility();
 
   @override
   void initState() {
     super.initState();
     _hub.refresh();
+    _visibility.load();
   }
 
   @override
   void dispose() {
+    _visibility.dispose();
     _hub.dispose();
     super.dispose();
   }
@@ -58,6 +62,7 @@ class _HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) => AgentListScreen(
     hub: _hub,
+    visibility: _visibility,
     onOpenAgent: _openAgent,
     onSignOut: widget.onSignOut,
     userLabel: widget.user.name ?? widget.user.email,

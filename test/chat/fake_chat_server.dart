@@ -15,6 +15,9 @@ class FakeChatServer implements HttpClientAdapter {
   String streamBody;
   bool active = false;
   List<Map<String, dynamic>> messages = [];
+
+  /// Replaces the default agent list when set.
+  List<Map<String, dynamic>>? agents;
   final List<RequestOptions> requests = [];
   int streamFailuresLeft = 0;
 
@@ -91,15 +94,17 @@ class FakeChatServer implements HttpClientAdapter {
     if (p == '/api/agents') {
       return _json({
         'object': 'list',
-        'data': [
-          {
-            'id': 'agent_1',
-            'name': 'Calc Helper',
-            'description': 'Does math.',
-            'tools': ['calculator'],
-          },
-          {'id': 'agent_2', 'name': 'Trip Planner', 'tools': <String>[]},
-        ],
+        'data':
+            agents ??
+            [
+              {
+                'id': 'agent_1',
+                'name': 'Calc Helper',
+                'description': 'Does math.',
+                'tools': ['calculator'],
+              },
+              {'id': 'agent_2', 'name': 'Trip Planner', 'tools': <String>[]},
+            ],
         'has_more': false,
       });
     }

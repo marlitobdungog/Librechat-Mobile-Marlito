@@ -7,6 +7,8 @@ import 'package:librechat_mobile/src/chat/models.dart';
 import 'package:librechat_mobile/src/ui/chat_screen.dart';
 import 'package:librechat_mobile/src/ui/home.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 import 'fake_chat_server.dart';
 
@@ -15,6 +17,8 @@ void main() {
   late ChatApi api;
 
   setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
     server = FakeChatServer();
     api = ChatApi(
       Dio(BaseOptions(baseUrl: 'https://chat.example.com'))
@@ -128,5 +132,64 @@ void main() {
       find.textContaining('No chats with Trip Planner yet'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('sub-agents are hidden; long-press hides and shows agents', (
+    tester,
+  ) async {
+    server.agents = [
+      {
+        'id': 'main',
+        'name': 'Bruno',
+        'subagents': {
+          'enabled': true,
+          'agent_ids': ['helper'],
+        },
+      },
+      {'id': 'helper', 'name': 'Researcher'},
+      {'id': 'other', 'name': 'Casey'},
+    ];
+    await tester.runAsync(() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Home(
+            api: api,
+            user: const LibreChatUser(id: 'u', email: 'me@example.com'),
+            onSignOut: () async {},
+          ),
+        ),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pumpAndSettle();
+
+    // The agent Bruno delegates to is not listed.
+    expect(find.text('Bruno'), findsOneWidget);
+    expect(find.text('Casey'), findsOneWidget);
+    expect(find.text('Researcher'), findsNothing);
+    expect(find.text('Show hidden agents (1)'), findsOneWidget);
+
+    // Show hidden: it appears, marked Hidden.
+    await tester.tap(find.text('Show hidden agents (1)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Researcher'), findsOneWidget);
+    expect(find.text('Hidden'), findsOneWidget);
+
+    // Long-press it: Show in list makes it permanent.
+    await tester.longPress(find.text('Researcher'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Show in list'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hidden'), findsNothing);
+    expect(find.textContaining('Show hidden agents'), findsNothing);
+    expect(find.text('Researcher'), findsOneWidget);
+
+    // Long-press Casey: Hide from list removes it.
+    await tester.longPress(find.text('Casey'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hide from list'));
+    await tester.pumpAndSettle();
+    expect(find.text('Casey'), findsNothing);
+    expect(find.text('Show hidden agents (1)'), findsOneWidget);
   });
 }
