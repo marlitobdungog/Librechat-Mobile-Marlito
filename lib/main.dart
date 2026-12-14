@@ -107,7 +107,7 @@ class _LibreChatAppState extends State<LibreChatApp> {
     const seed = Color(0xFF0F766E); // teal, matches the v1 mockups
     return MaterialApp(
       navigatorKey: _navigator,
-      title: 'LibreChat',
+      title: 'Orbit',
       theme: ThemeData(colorScheme: .fromSeed(seedColor: seed)),
       darkTheme: ThemeData(
         colorScheme: .fromSeed(seedColor: seed, brightness: .dark),
