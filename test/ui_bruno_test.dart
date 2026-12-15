@@ -1,5 +1,5 @@
 import 'package:dio/dio.dart';
-import 'package:flutter_svg/flutter_svg.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:librechat_mobile/src/chat/chat_api.dart';
 import 'package:librechat_mobile/src/chat/chat_controller.dart';
@@ -36,11 +36,27 @@ void main() {
     expect(brunoPose(working: false, emptyChat: false), BrunoPose.idle);
   });
 
-  test('every pose has a bundled asset', () {
-    for (final p in BrunoPose.values) {
-      expect(p.asset, startsWith('assets/bruno/'));
+  test('every layer Bruno is drawn from is bundled', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    for (final n in [
+      'body',
+      'head',
+      'neck',
+      'eyes_open',
+      'eyes_happy',
+      'mouth',
+      'arm_left',
+      'arm_right_upper',
+      'arm_right_fore',
+      'arm_right_cap',
+    ]) {
+      final data = await rootBundle.loadString('assets/bruno/layers/$n.svg');
+      expect(data, contains('viewBox="0 0 300 380"'), reason: n);
     }
   });
+
+  double eyes(WidgetTester tester, String which) =>
+      tester.widget<Opacity>(find.byKey(ValueKey('bruno-eyes-$which'))).opacity;
 
   Future<ChatController> open(
     WidgetTester tester,
@@ -75,19 +91,19 @@ void main() {
   ) async {
     await open(tester, 'Bruno');
     expect(find.byType(BrunoFloat), findsOneWidget);
-    expect(find.byType(SvgPicture), findsOneWidget);
-    final svg = tester.widget<SvgPicture>(find.byType(SvgPicture));
-    expect((svg.bytesLoader as SvgAssetLoader).assetName, BrunoPose.wave.asset);
+    // Waving means the happy eyes are showing.
+    expect(eyes(tester, 'happy'), 1);
+    expect(eyes(tester, 'open'), 0);
   });
 
   testWidgets('other agents keep the plain header', (tester) async {
     await open(tester, 'Calc Helper');
     expect(find.byType(BrunoFloat), findsNothing);
-    expect(find.byType(SvgPicture), findsNothing);
+    expect(find.byType(BrunoFigure), findsNothing);
   });
 
   double brunoHeight(WidgetTester tester) =>
-      tester.getSize(find.byType(SvgPicture)).height;
+      tester.getSize(find.byType(BrunoFigure)).height;
 
   testWidgets('Bruno floats over the messages without taking layout space', (
     tester,
@@ -121,7 +137,7 @@ void main() {
 
   testWidgets('Bruno stays on a short screen, just smaller', (tester) async {
     await open(tester, 'Bruno', size: const Size(360, 520));
-    expect(find.byType(SvgPicture), findsOneWidget);
+    expect(find.byType(BrunoFigure), findsOneWidget);
     expect(brunoHeight(tester), 56);
   });
 
@@ -130,7 +146,7 @@ void main() {
   ) async {
     await open(tester, 'Bruno', keyboard: 300);
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byType(SvgPicture), findsOneWidget);
+    expect(find.byType(BrunoFigure), findsOneWidget);
     expect(brunoHeight(tester), 56);
   });
 
@@ -183,6 +199,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(dotsShown(tester), 1);
     expect(dot(tester, 0), dot(tester, 1));
+  });
+
+  Matrix4 eyeScale(WidgetTester tester) => tester
+      .widget<Transform>(
+        find
+            .ancestor(
+              of: find.byKey(const ValueKey('bruno-eyes-open')),
+              matching: find.byType(Transform),
+            )
+            .first,
+      )
+      .transform;
+
+  testWidgets('Bruno blinks now and then', (tester) async {
+    await pumpFloat(tester, BrunoPose.idle);
+    expect(eyeScale(tester).storage[5], 1);
+    await tester.pump(const Duration(milliseconds: 4080));
+    expect(eyeScale(tester).storage[5], lessThan(0.5));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(eyeScale(tester).storage[5], 1);
+  });
+
+  testWidgets('poses glide: eyes change smoothly rather than jump', (
+    tester,
+  ) async {
+    await pumpFloat(tester, BrunoPose.idle);
+    expect(eyes(tester, 'happy'), 0);
+    await pumpFloat(tester, BrunoPose.wave);
+    await tester.pump(const Duration(milliseconds: 200));
+    final mid = eyes(tester, 'happy');
+    expect(mid, greaterThan(0));
+    expect(mid, lessThan(1));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(eyes(tester, 'happy'), 1);
+  });
+
+  testWidgets('Bruno nods (smiles) when a reply finishes', (tester) async {
+    await pumpFloat(tester, BrunoPose.thinking);
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(eyes(tester, 'happy'), 0);
+    await pumpFloat(tester, BrunoPose.idle);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(eyes(tester, 'happy'), greaterThan(0.5));
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(eyes(tester, 'happy'), closeTo(0, 0.001));
+  });
+
+  testWidgets('reduced motion: no blink, no nod, poses switch at once', (
+    tester,
+  ) async {
+    await pumpFloat(tester, BrunoPose.thinking, reduceMotion: true);
+    await pumpFloat(tester, BrunoPose.idle, reduceMotion: true);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(eyes(tester, 'happy'), 0);
+    await tester.pump(const Duration(milliseconds: 4100));
+    expect(eyeScale(tester).storage[5], 1);
+    await pumpFloat(tester, BrunoPose.wave, reduceMotion: true);
+    expect(eyes(tester, 'happy'), 1);
   });
 
   testWidgets('reduced motion: no floating loop is left running', (
