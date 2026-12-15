@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
+import 'package:markdown/markdown.dart' as md;
+import 'package:url_launcher/url_launcher.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/artifacts.dart';
@@ -482,6 +484,13 @@ class _Reply extends StatelessWidget {
   }
 }
 
+/// Opens a tapped chat link in the browser. Only web and mail links.
+Future<void> openLink(String? href) async {
+  final uri = href == null ? null : Uri.tryParse(href.trim());
+  if (uri == null || !{'http', 'https', 'mailto'}.contains(uri.scheme)) return;
+  await launchUrl(uri, mode: LaunchMode.externalApplication);
+}
+
 class _Markdown extends StatelessWidget {
   const _Markdown({required this.text, required this.streaming});
   final String text;
@@ -501,6 +510,9 @@ class _Markdown extends StatelessWidget {
     // sheet is spelled out from our scheme instead of `fromTheme`.
     return MarkdownBody(
       data: streaming ? '$text ▍' : text,
+      // GitHub-flavoured so bare URLs ("see https://…") become links too.
+      extensionSet: md.ExtensionSet.gitHubFlavored,
+      onTapLink: (_, href, _) => openLink(href),
       styleSheet: MarkdownStyleSheet(
         p: body,
         a: body.copyWith(color: scheme.primary),
