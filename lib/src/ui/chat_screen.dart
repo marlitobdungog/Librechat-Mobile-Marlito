@@ -330,24 +330,19 @@ class _UserBubble extends StatelessWidget {
             if (text.isNotEmpty)
               Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
+                  horizontal: 18,
+                  vertical: 14,
                 ),
                 decoration: BoxDecoration(
-                  color: scheme.primary,
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(18),
-                    topRight: Radius.circular(18),
-                    bottomLeft: Radius.circular(18),
-                    bottomRight: Radius.circular(4),
-                  ),
+                  color: scheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(24),
                 ),
                 child: Text(
                   text,
                   style: TextStyle(
-                    color: scheme.onPrimary,
-                    fontSize: 15,
-                    height: 1.4,
+                    color: scheme.onPrimaryContainer,
+                    fontSize: 16,
+                    height: 1.45,
                   ),
                 ),
               ),
@@ -396,72 +391,66 @@ class _AssistantReply extends StatelessWidget {
     text = stripCitations(text, streaming: streaming).trim();
     final stopped = (live?.aborted ?? false) || (message?.unfinished ?? false);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            AgentAvatar(name: name, api: api, avatarUrl: avatarUrl, size: 26),
-            const SizedBox(width: 8),
-            Text(
-              name,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurfaceVariant,
-              ),
+    final bubble = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final t in thinks)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _Thinking(text: t.text),
             ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        for (final t in thinks)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: _Thinking(text: t.text),
-          ),
-        if (text.isEmpty && streaming)
-          Text(
-            waiting ? 'Waiting for you…' : 'Working…',
-            style: TextStyle(color: scheme.onSurfaceVariant),
-          )
-        else if (text.isNotEmpty)
-          _Reply(text: text, streaming: streaming),
-        if (streaming && text.isNotEmpty && (toolRunning || waiting))
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
+          if (text.isEmpty && streaming)
+            Text(
               waiting ? 'Waiting for you…' : 'Working…',
               style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-          ),
-        if (stopped)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'Stopped',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-            ),
-          ),
-        if (!streaming && text.isNotEmpty)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: IconButton(
-              tooltip: 'Copy reply',
-              visualDensity: VisualDensity.compact,
-              icon: Icon(
-                Icons.copy_outlined,
-                size: 17,
-                color: scheme.onSurfaceVariant,
+            )
+          else if (text.isNotEmpty)
+            _Reply(text: text, streaming: streaming),
+          if (streaming && text.isNotEmpty && (toolRunning || waiting))
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                waiting ? 'Waiting for you…' : 'Working…',
+                style: TextStyle(color: scheme.onSurfaceVariant),
               ),
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: text));
-                ScaffoldMessenger.of(context)
-                    .showSnackBar(const SnackBar(content: Text('Copied')));
-              },
             ),
-          ),
-      ],
+          if (stopped)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Stopped',
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          if (!streaming && text.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: IconButton(
+                tooltip: 'Copy reply',
+                visualDensity: VisualDensity.compact,
+                icon: Icon(
+                  Icons.copy_outlined,
+                  size: 17,
+                  color: scheme.onSurfaceVariant,
+                ),
+                onPressed: () {
+                  Clipboard.setData(ClipboardData(text: text));
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(const SnackBar(content: Text('Copied')));
+                },
+              ),
+            ),
+        ],
+      ),
     );
+    return Padding(padding: const EdgeInsets.only(right: 24), child: bubble);
   }
 }
 
@@ -501,7 +490,7 @@ class _Markdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final body = TextStyle(fontSize: 15, height: 1.5, color: scheme.onSurface);
+    final body = TextStyle(fontSize: 16, height: 1.45, color: scheme.onSurface);
     final mono = TextStyle(
       fontFamily: 'monospace',
       fontSize: 13,
@@ -596,10 +585,7 @@ class _Composer extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        border: Border(top: BorderSide(color: scheme.outlineVariant)),
-      ),
+      decoration: BoxDecoration(color: scheme.surface),
       child: SafeArea(
         top: false,
         child: Column(
@@ -611,55 +597,67 @@ class _Composer extends StatelessWidget {
               onRetry: onRetryAttachment,
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 10, 12, 10),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  IconButton(
-                    tooltip: 'Attach',
-                    onPressed: onAttach,
-                    icon: const Icon(Icons.attach_file),
-                  ),
-                  Expanded(
-                    child: TextField(
-                      controller: controller,
-                      minLines: 1,
-                      maxLines: 6,
-                      textInputAction: TextInputAction.newline,
-                      decoration: InputDecoration(
-                        hintText: hint,
-                        isDense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 13,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(23),
+              padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(4, 6, 6, 6),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    IconButton(
+                      tooltip: 'Attach',
+                      onPressed: onAttach,
+                      icon: const Icon(Icons.add, size: 28),
+                    ),
+                    Expanded(
+                      child: TextField(
+                        controller: controller,
+                        minLines: 1,
+                        maxLines: 6,
+                        style: const TextStyle(fontSize: 16, height: 1.4),
+                        textInputAction: TextInputAction.newline,
+                        decoration: InputDecoration(
+                          hintText: hint,
+                          isDense: true,
+                          filled: false,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 12,
+                          ),
+                          border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  busy
-                      ? IconButton.filled(
-                          tooltip: 'Stop generating',
-                          style: IconButton.styleFrom(
-                            backgroundColor: scheme.onSurface,
-                            foregroundColor: scheme.surface,
-                            fixedSize: const Size(46, 46),
+                    const SizedBox(width: 8),
+                    busy
+                        ? IconButton.filled(
+                            tooltip: 'Stop generating',
+                            style: IconButton.styleFrom(
+                              backgroundColor: scheme.onSurface,
+                              foregroundColor: scheme.surface,
+                              fixedSize: const Size(44, 44),
+                            ),
+                            onPressed: onStop,
+                            icon: const Icon(Icons.stop_rounded),
+                          )
+                        : IconButton.filled(
+                            tooltip: 'Send',
+                            style: IconButton.styleFrom(
+                              backgroundColor: scheme.onSurface,
+                              foregroundColor: scheme.surface,
+                              fixedSize: const Size(44, 44),
+                            ),
+                            onPressed: onSend,
+                            icon: const Icon(Icons.arrow_upward),
                           ),
-                          onPressed: onStop,
-                          icon: const Icon(Icons.stop_rounded),
-                        )
-                      : IconButton.filled(
-                          tooltip: 'Send',
-                          style: IconButton.styleFrom(
-                            fixedSize: const Size(46, 46),
-                          ),
-                          onPressed: onSend,
-                          icon: const Icon(Icons.arrow_upward),
-                        ),
-                ],
+                  ],
+                ),
               ),
             ),
           ],
