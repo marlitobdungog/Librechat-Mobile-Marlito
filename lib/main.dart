@@ -6,6 +6,7 @@ import 'src/auth/auth_client.dart';
 import 'src/auth/auth_models.dart';
 import 'src/auth/session_store.dart';
 import 'src/chat/chat_api.dart';
+import 'src/ui/claude_theme.dart';
 import 'src/ui/home.dart';
 import 'src/ui/login_screen.dart';
 
@@ -104,14 +105,11 @@ class _LibreChatAppState extends State<LibreChatApp> {
 
   @override
   Widget build(BuildContext context) {
-    const seed = Color(0xFF0F766E); // teal, matches the v1 mockups
     return MaterialApp(
       navigatorKey: _navigator,
       title: 'Orbit',
-      theme: ThemeData(colorScheme: .fromSeed(seedColor: seed)),
-      darkTheme: ThemeData(
-        colorScheme: .fromSeed(seedColor: seed, brightness: .dark),
-      ),
+      theme: ClaudeTheme.build(ClaudeTheme.light),
+      darkTheme: ClaudeTheme.build(ClaudeTheme.dark),
       home: _client == null
           ? LoginScreen(onLogin: _login, onVerifyTwoFactor: _verifyTwoFactor)
           : ValueListenableBuilder<AuthState>(
