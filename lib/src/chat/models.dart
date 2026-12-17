@@ -224,6 +224,7 @@ class ChatMessage {
     this.createdAt,
     this.unfinished = false,
     this.files = const [],
+    this.fromSchedule = false,
   }) : content = content ?? [];
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -239,6 +240,7 @@ class ChatMessage {
     sender: _str(j['sender']),
     createdAt: _date(j['createdAt']),
     unfinished: j['unfinished'] == true,
+    fromSchedule: _isScheduleTrigger(j['trigger']),
     files: ((j['files'] as List?) ?? const [])
         .whereType<Map>()
         .map((m) => FileRef.fromJson(m.cast<String, dynamic>()))
@@ -256,11 +258,26 @@ class ChatMessage {
   final DateTime? createdAt;
   final bool unfinished;
 
+  /// True when the server marked this message as the instruction a one-time
+  /// schedule (agent-scheduler) sent when it fired: `trigger.subject.kind` is
+  /// `schedule` or `trigger.event.type` is `schedule.occurrence`.
+  final bool fromSchedule;
+
+  static bool _isScheduleTrigger(Object? trigger) {
+    if (trigger is! Map) return false;
+    final subject = trigger['subject'];
+    final event = trigger['event'];
+    return (subject is Map && subject['kind'] == 'schedule') ||
+        (event is Map && event['type'] == 'schedule.occurrence');
+  }
+
   /// Notes LibreChat itself writes as "user" messages, e.g. when a background
-  /// subagent finishes. They steer the agent, not the person, so the app
-  /// hides them (they stay in the chat tree so replies keep their parent).
+  /// subagent finishes or a schedule fires. They steer the agent, not the
+  /// person, so the app hides them (they stay in the chat tree so replies keep
+  /// their parent) and the agent's reply looks like it started the chat.
   bool get isInternal {
     if (!isUser) return false;
+    if (fromSchedule) return true;
     final t = displayText.trimLeft();
     return _internalPrefixes.any(t.startsWith);
   }

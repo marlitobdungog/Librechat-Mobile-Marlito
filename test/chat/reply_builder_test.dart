@@ -218,6 +218,58 @@ void main() {
         isFalse,
       );
     });
+
+    group('scheduled trigger', () {
+      Map<String, dynamic> json(bool user, Object? trigger) => {
+        'messageId': 'm1',
+        'parentMessageId': null,
+        'isCreatedByUser': user,
+        'text': 'Remind me to stretch',
+        'trigger': ?trigger,
+      };
+
+      test('hides the instruction a schedule sent (subject kind)', () {
+        final m = ChatMessage.fromJson(
+          json(true, {
+            'event': {'type': 'schedule.occurrence', 'occurredAt': 'x'},
+            'subject': {'kind': 'schedule', 'id': 'sch_1'},
+          }),
+        );
+        expect(m.fromSchedule, isTrue);
+        expect(m.isInternal, isTrue);
+      });
+
+      test('hides it on event type alone', () {
+        final m = ChatMessage.fromJson(
+          json(true, {
+            'event': {'type': 'schedule.occurrence'},
+          }),
+        );
+        expect(m.isInternal, isTrue);
+      });
+
+      test('keeps ordinary, subscription and agent messages', () {
+        expect(ChatMessage.fromJson(json(true, null)).isInternal, isFalse);
+        expect(
+          ChatMessage.fromJson(
+            json(true, {
+              'event': {'type': 'github.check_suite.completed'},
+              'subject': {'kind': 'subscription', 'id': 's'},
+            }),
+          ).isInternal,
+          isFalse,
+        );
+        // The agent's own reply is never hidden.
+        expect(
+          ChatMessage.fromJson(
+            json(false, {
+              'subject': {'kind': 'schedule', 'id': 's'},
+            }),
+          ).isInternal,
+          isFalse,
+        );
+      });
+    });
   });
 
   group('ToolCallPart.isInternal', () {
