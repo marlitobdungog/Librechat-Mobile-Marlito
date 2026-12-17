@@ -286,22 +286,29 @@ class _ChatScreenState extends State<ChatScreen> {
               step: _batchStep + 1,
               steps: c.pendingAction!.questions.length,
             ),
-          _Composer(
-            controller: _input,
-            // While a question waits, the composer sends the answer.
-            busy: c.busy && question == null,
-            attachments: c.attachments,
-            onAttach: c.busy ? null : _attach,
-            onRemoveAttachment: c.removeAttachment,
-            onRetryAttachment: c.retryAttachment,
-            canSend: question != null
-                ? !c.answering && _input.text.trim().isNotEmpty
-                : c.canSend(_input.text),
-            hint: question != null
-                ? 'Type your answer'
-                : 'Message ${widget.agentName}',
-            onSend: _send,
-            onStop: c.stop,
+          if (c.queued.isNotEmpty)
+            _QueuedMessages(items: c.queued, onCancel: c.cancelQueued),
+          // Rebuilds as the user types, so Stop turns into Send mid-reply.
+          ListenableBuilder(
+            listenable: _input,
+            builder: (context, _) => _Composer(
+              controller: _input,
+              // While a question waits, the composer sends the answer. While a
+              // reply streams, typing turns Stop into Send (the message queues).
+              busy: c.busy && question == null && !c.canSend(_input.text),
+              attachments: c.attachments,
+              onAttach: _attach,
+              onRemoveAttachment: c.removeAttachment,
+              onRetryAttachment: c.retryAttachment,
+              canSend: question != null
+                  ? !c.answering && _input.text.trim().isNotEmpty
+                  : c.canSend(_input.text),
+              hint: question != null
+                  ? 'Type your answer'
+                  : 'Message ${widget.agentName}',
+              onSend: _send,
+              onStop: c.stop,
+            ),
           ),
         ],
       ),
@@ -565,6 +572,61 @@ class _Thinking extends StatelessWidget {
           style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
         ),
       ],
+    );
+  }
+}
+
+/// Messages written while the agent was still replying; they go out one by
+/// one when it finishes.
+class _QueuedMessages extends StatelessWidget {
+  const _QueuedMessages({required this.items, required this.onCancel});
+
+  final List<QueuedMessage> items;
+  final void Function(QueuedMessage) onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      color: scheme.surface,
+      padding: const EdgeInsets.fromLTRB(16, 6, 8, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final m in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.schedule,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      m.text.isEmpty ? 'Attachment' : m.text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove queued message',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 18,
+                    onPressed: () => onCancel(m),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

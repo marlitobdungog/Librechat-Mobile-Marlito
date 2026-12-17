@@ -342,6 +342,170 @@ void main() {
     });
   });
 
+  group('writing while the agent is busy', () {
+    final paused = File('test/fixtures/stream_approval_paused.sse')
+        .readAsStringSync();
+
+    Future<void> until(bool Function() ok) async {
+      for (var i = 0; i < 200 && !ok(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(ok(), isTrue, reason: 'timed out');
+    }
+
+    test('a message sent mid-reply queues and goes out afterwards', () async {
+      final c = controller();
+      expect(c.canSend('x'), isTrue);
+      final first = c.send('first');
+      expect(c.busy, isTrue);
+      expect(c.canSend('second'), isTrue, reason: 'not blocked while busy');
+      await c.send('second');
+      expect(c.queued.map((m) => m.text), ['second']);
+      await first;
+      await until(() => c.queued.isEmpty && !c.busy && c.messages.length == 4);
+      final starts = server.requests
+          .where((r) => r.path == '/api/agents/chat/agents')
+          .toList();
+      expect(starts, hasLength(2));
+      expect((starts[1].data as Map)['text'], 'second');
+      expect((starts[1].data as Map)['conversationId'], 'conv-1');
+      c.dispose();
+    });
+
+    test('a queued message can be removed before it is sent', () async {
+      server.streamBody = paused;
+      final c = controller();
+      await c.send('ask me');
+      expect(c.busy, isTrue);
+      await c.send('later');
+      c.cancelQueued(c.queued.single);
+      expect(c.queued, isEmpty);
+      c.dispose();
+    });
+
+    test('after Stop the queue waits instead of sending by itself', () async {
+      server.streamBody = paused;
+      final c = controller();
+      await c.send('ask me');
+      await c.send('later');
+      await c.stop();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(c.queued.map((m) => m.text), ['later']);
+      expect(
+        server.requests.where((r) => r.path == '/api/agents/chat/agents'),
+        hasLength(1),
+      );
+      c.dispose();
+    });
+  });
+
+  group('chatting while a sub-agent works', () {
+    Map<String, dynamic> user() => {
+      'messageId': 'u',
+      'parentMessageId': noParentId,
+      'isCreatedByUser': true,
+      'text': 'latest news?',
+      'createdAt': '2026-12-13T10:00:00Z',
+    };
+    Map<String, dynamic> started() => {
+      'messageId': 'a1',
+      'parentMessageId': 'u',
+      'isCreatedByUser': false,
+      'text': '',
+      'content': [
+        {
+          'type': 'tool_call',
+          'tool_call': {'id': 't1', 'name': 'subagent', 'args': '{}'},
+        },
+        {'type': 'text', 'text': "I'll look that up."},
+      ],
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+    };
+    Map<String, dynamic> reply(String id, String parent, String text) => {
+      'messageId': id,
+      'parentMessageId': parent,
+      'isCreatedByUser': false,
+      'text': '',
+      'content': [
+        {'type': 'text', 'text': text},
+      ],
+      'createdAt': DateTime.now().toUtc().toIso8601String(),
+    };
+
+    ChatController watching() => ChatController(
+      api: api,
+      agentId: 'agent_1',
+      conversationId: 'conv-1',
+      reconnectDelays: const [Duration.zero],
+      followUpInterval: const Duration(milliseconds: 20),
+      followUpWindow: const Duration(seconds: 5),
+    );
+
+    test(
+      'the follow-up still arrives after the user chats in between',
+      () async {
+        server.messages = [user(), started()];
+        final c = watching();
+        await c.load();
+        // The user chats; the server answers it with an ordinary reply.
+        await c.send('meanwhile, calc 2+2');
+        expect(c.busy, isFalse);
+        // Later the sub-agent finishes and the server writes its follow-up.
+        server.messages = [
+          user(),
+          started(),
+          {...user(), 'messageId': 'u2', 'parentMessageId': 'a1'},
+          reply('a2', 'u2', 'The calculator says 4.'),
+          reply('a3', 'a2', 'The news.'),
+        ];
+        for (var i = 0; i < 100 && c.messages.last.id != 'a3'; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        expect(c.messages.last.displayText, 'The news.');
+        c.dispose();
+      },
+    );
+
+    test(
+      'a follow-up that landed unseen is the parent of the next message',
+      () async {
+        server.messages = [user(), started()];
+        final c = watching();
+        await c.load();
+        // Landed on the server just now; the app has not noticed yet.
+        server.messages = [user(), started(), reply('a2', 'a1', 'The news.')];
+        await c.send('thanks');
+        final start = server.requests.lastWhere(
+          (r) => r.path == '/api/agents/chat/agents',
+        );
+        expect((start.data as Map)['parentMessageId'], 'a2');
+        c.dispose();
+      },
+    );
+
+    test(
+      'while the follow-up turn is running, a new message waits behind it',
+      () async {
+        server.messages = [user(), started()];
+        final c = watching();
+        await c.load();
+        server.active = true;
+        await c.send('one more thing');
+        expect(c.queued.map((m) => m.text), ['one more thing']);
+        expect(c.busy, isTrue, reason: 'attached to the running follow-up');
+        server.active = false;
+        for (var i = 0; i < 200 && (c.busy || c.queued.isNotEmpty); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(
+          server.requests.where((r) => r.path == '/api/agents/chat/agents'),
+          hasLength(1),
+        );
+        c.dispose();
+      },
+    );
+  });
+
   group('attachments', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('attach_test'));
