@@ -17,6 +17,7 @@ import 'attachment_picker.dart';
 import 'attachment_widgets.dart';
 import 'avatar.dart';
 import 'bruno_banner.dart';
+import 'collapsible_text.dart';
 import 'pending_action_panel.dart';
 
 class ChatScreen extends StatefulWidget {
@@ -339,8 +340,8 @@ class _UserBubble extends StatelessWidget {
                   color: scheme.primaryContainer,
                   borderRadius: BorderRadius.circular(24),
                 ),
-                child: Text(
-                  text,
+                child: CollapsibleText(
+                  text: text,
                   style: TextStyle(
                     color: scheme.onPrimaryContainer,
                     fontSize: 16,
