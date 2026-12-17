@@ -43,6 +43,20 @@ void main() {
     },
   );
 
+  test('a scheduled run the agent started later shows as unread', () async {
+    final t = UnreadTracker();
+    await hub.refresh();
+    t.baseline(hub);
+    final latest = hub.latestFor('agent_1')!;
+    // The server bumps the chat's updatedAt when the schedule fires and the
+    // agent replies; the hidden instruction does not change that.
+    final fired = latest.copyWith(
+      title: 'Stretch reminder',
+      updatedAt: latest.updatedAt!.add(const Duration(minutes: 5)),
+    );
+    expect(t.isUnread('agent_1', fired), isTrue);
+  });
+
   test('what you saw is remembered after a restart', () async {
     final first = UnreadTracker();
     await hub.refresh();

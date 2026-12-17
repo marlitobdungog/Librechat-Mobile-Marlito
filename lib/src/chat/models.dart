@@ -224,6 +224,7 @@ class ChatMessage {
     this.createdAt,
     this.unfinished = false,
     this.files = const [],
+    this.fromSchedule = false,
   }) : content = content ?? [];
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -239,6 +240,9 @@ class ChatMessage {
     sender: _str(j['sender']),
     createdAt: _date(j['createdAt']),
     unfinished: j['unfinished'] == true,
+    fromSchedule:
+        j['isUserSubmitted'] != true &&
+        _isScheduleInstruction(j['trigger'], _str(j['text']) ?? ''),
     files: ((j['files'] as List?) ?? const [])
         .whereType<Map>()
         .map((m) => FileRef.fromJson(m.cast<String, dynamic>()))
@@ -256,11 +260,35 @@ class ChatMessage {
   final DateTime? createdAt;
   final bool unfinished;
 
+  /// True for the instruction a one-time schedule (agent-scheduler) sends when
+  /// it fires. Same rule as the web client (Marlito's LibreChat fork,
+  /// `thread/Message.tsx`): the server's `trigger` decides, not the text alone,
+  /// so a message you typed yourself is never hidden (`isUserSubmitted`).
+  final bool fromSchedule;
+
+  static const _scheduleTextPrefix =
+      'Perform this one-time scheduled check. Do not use scheduling tools.\n\n';
+
+  static bool _isScheduleInstruction(Object? trigger, String text) {
+    if (trigger is! Map) return false;
+    final event = trigger['event'];
+    final subject = trigger['subject'];
+    if (event is! Map || subject is! Map) return false;
+    if (event['type'] == 'bruno.schedule.due' && subject['kind'] == 'key') {
+      return true;
+    }
+    return event['type'] == 'schedule.occurrence' &&
+        subject['kind'] == 'schedule' &&
+        text.startsWith(_scheduleTextPrefix);
+  }
+
   /// Notes LibreChat itself writes as "user" messages, e.g. when a background
-  /// subagent finishes. They steer the agent, not the person, so the app
-  /// hides them (they stay in the chat tree so replies keep their parent).
+  /// subagent finishes or a schedule fires. They steer the agent, not the
+  /// person, so the app hides them (they stay in the chat tree so replies keep
+  /// their parent) and the agent's reply looks like it started the chat.
   bool get isInternal {
     if (!isUser) return false;
+    if (fromSchedule) return true;
     final t = displayText.trimLeft();
     return _internalPrefixes.any(t.startsWith);
   }
