@@ -70,6 +70,12 @@ class ChatController extends ChangeNotifier {
   bool _ticking = false;
   bool _disposed = false;
 
+  /// Messages written while a reply was still streaming. They are sent one
+  /// after another when the reply ends, like the web app's queue.
+  final List<QueuedMessage> queued = [];
+  bool _preparing = false;
+  bool _stoppedByUser = false;
+
   bool get busy => live != null;
 
   /// The reply is paused until the user approves tools or answers a
@@ -86,10 +92,9 @@ class ChatController extends ChangeNotifier {
   bool get hasUploading =>
       attachments.any((a) => a.status == AttachmentStatus.uploading);
 
-  /// What the send button needs: not mid-reply, nothing still uploading, and
-  /// something to send.
+  /// What the send button needs: nothing still uploading and something to
+  /// send. A message written mid-reply is queued, not refused.
   bool canSend(String text) =>
-      !busy &&
       !hasUploading &&
       (text.trim().isNotEmpty ||
           attachments.any((a) => a.status == AttachmentStatus.ready));
@@ -127,8 +132,6 @@ class ChatController extends ChangeNotifier {
 
   Future<void> send(String text) async {
     final body = text.trim();
-    if (busy) return;
-    _stopWatching();
     if (hasUploading) {
       error = 'Wait for the files to finish uploading.';
       _notify();
@@ -142,7 +145,58 @@ class ChatController extends ChangeNotifier {
     final sending = List<Attachment>.of(attachments);
     final refs = [for (final a in sending) ?a.ref];
     if (body.isEmpty && refs.isEmpty) return;
+    if (busy || _preparing) {
+      _enqueue(body, refs, sending);
+      return;
+    }
+    if (conversationId != null && _watchUntil != null) {
+      // Still owed a sub-agent's follow-up: look first, so this message
+      // continues from the newest reply (or waits behind a running one).
+      _pauseWatching();
+      _preparing = true;
+      try {
+        if (await _catchUp()) {
+          _enqueue(body, refs, sending);
+          return;
+        }
+      } finally {
+        _preparing = false;
+      }
+      if (_disposed) return;
+    }
+    attachments.clear();
+    await _start(body, refs, restore: sending);
+  }
+
+  void _enqueue(String body, List<FileRef> refs, List<Attachment> sending) {
     error = null;
+    queued.add(
+      QueuedMessage(
+        id: 'queued-${DateTime.now().microsecondsSinceEpoch}',
+        text: body,
+        files: refs,
+      ),
+    );
+    attachments.removeWhere(sending.contains);
+    _notify();
+  }
+
+  /// Drops a message that is still waiting its turn.
+  void cancelQueued(QueuedMessage m) {
+    if (queued.remove(m)) _notify();
+  }
+
+  /// Starts one turn now. [restore] are uploaded files to put back in the tray
+  /// if the start fails; [from] is the queued message being sent, kept at the
+  /// front of the queue on failure.
+  Future<void> _start(
+    String body,
+    List<FileRef> refs, {
+    List<Attachment> restore = const [],
+    QueuedMessage? from,
+  }) async {
+    error = null;
+    _stoppedByUser = false;
     final parent = messages.isEmpty ? null : messages.last.id;
     pendingUser = ChatMessage(
       id: 'local-${DateTime.now().microsecondsSinceEpoch}',
@@ -151,7 +205,6 @@ class ChatController extends ChangeNotifier {
       text: body,
       files: refs,
     );
-    attachments.clear();
     live = ReplyBuilder();
     _notify();
     try {
@@ -167,11 +220,58 @@ class ChatController extends ChangeNotifier {
     } on Exception catch (e) {
       error = _message(e);
       // The files are already uploaded; put them back so a retry works.
-      attachments.addAll(sending);
+      attachments.addAll(restore);
+      if (from != null) queued.insert(0, from);
       pendingUser = null;
       live = null;
       _notify();
+      _maybeWatch();
     }
+  }
+
+  /// Before sending, checks whether the server has moved on without us (a
+  /// sub-agent's follow-up turn). Returns true when that turn is running and
+  /// has been attached, so the new message should wait behind it.
+  Future<bool> _catchUp() async {
+    final id = conversationId;
+    if (id == null || _watchUntil == null) return false;
+    try {
+      if (await api.isActive(id)) {
+        if (_disposed) return false;
+        if (busy) return true;
+        _stopWatching();
+        _attachRunning(id);
+        return true;
+      }
+      final fresh = linearize(await api.getMessages(id));
+      if (_disposed) return false;
+      if (fresh.isNotEmpty &&
+          (messages.isEmpty || fresh.last.id != messages.last.id)) {
+        // The follow-up already landed; the next message must continue it.
+        messages = fresh;
+        _stopWatching();
+        _notify();
+        _maybeWatch();
+      }
+    } on Exception {
+      // Offline: send anyway, the server decides.
+    }
+    return false;
+  }
+
+  void _attachRunning(String id) {
+    // streamId equals conversationId on bb78404.
+    _turn = StartResult(streamId: id, conversationId: id, status: 'resumed');
+    live = ReplyBuilder();
+    _notify();
+    unawaited(_consume(resume: true));
+  }
+
+  void _drainQueue({required bool held}) {
+    if (_disposed || held || busy || _preparing || queued.isEmpty) return;
+    final next = queued.removeAt(0);
+    _notify();
+    unawaited(_start(next.text, next.files, from: next));
   }
 
   /// Adds chosen files and uploads them one after another. Images are
@@ -276,6 +376,7 @@ class ChatController extends ChangeNotifier {
   Future<void> stop() async {
     final t = _turn;
     if (t == null || !busy) return;
+    _stoppedByUser = true;
     try {
       await api.abort(
         conversationId: t.conversationId,
@@ -463,6 +564,8 @@ class ChatController extends ChangeNotifier {
     _turn = null;
     _notify();
     _maybeWatch();
+    // After a stop or an error the queue waits for the user instead.
+    _drainQueue(held: _stoppedByUser || b.aborted || b.error != null);
   }
 
   /// True when the newest reply handed work to a background sub-agent.
@@ -474,22 +577,33 @@ class ChatController extends ChangeNotifier {
   }
 
   void _maybeWatch({bool recentOnly = false}) {
-    if (_disposed || !_awaitingBackgroundWork) return;
-    final at = messages.last.createdAt;
-    // A chat reopened long after the fact is not waiting on anything.
-    if (recentOnly &&
-        at != null &&
-        DateTime.now().difference(at) > followUpWindow) {
+    if (_disposed) return;
+    if (_awaitingBackgroundWork) {
+      final at = messages.last.createdAt;
+      // A chat reopened long after the fact is not waiting on anything.
+      if (recentOnly &&
+          at != null &&
+          DateTime.now().difference(at) > followUpWindow) {
+        return;
+      }
+      _watchUntil = DateTime.now().add(followUpWindow);
+      _ticks = 0;
+    } else if (_watchUntil == null || DateTime.now().isAfter(_watchUntil!)) {
+      // Not waiting on a sub-agent. (A wait that began earlier survives the
+      // user's own messages in between, until its window runs out.)
       return;
     }
-    _watchUntil = DateTime.now().add(followUpWindow);
-    _ticks = 0;
     _watch ??= Timer.periodic(followUpInterval, (_) => _tick());
   }
 
-  void _stopWatching() {
+  /// Stops the timer but remembers that a follow-up is still owed.
+  void _pauseWatching() {
     _watch?.cancel();
     _watch = null;
+  }
+
+  void _stopWatching() {
+    _pauseWatching();
     _watchUntil = null;
   }
 
@@ -511,14 +625,7 @@ class ChatController extends ChangeNotifier {
       if (await api.isActive(id)) {
         if (_disposed || busy) return;
         _stopWatching();
-        _turn = StartResult(
-          streamId: id,
-          conversationId: id,
-          status: 'resumed',
-        );
-        live = ReplyBuilder();
-        _notify();
-        unawaited(_consume(resume: true));
+        _attachRunning(id);
         return;
       }
       // The follow-up may have finished between two checks; look for it.
@@ -555,4 +662,17 @@ class ChatController extends ChangeNotifier {
     _sub?.cancel();
     super.dispose();
   }
+}
+
+/// A message written while a reply was streaming, waiting to be sent.
+class QueuedMessage {
+  const QueuedMessage({
+    required this.id,
+    required this.text,
+    this.files = const [],
+  });
+
+  final String id;
+  final String text;
+  final List<FileRef> files;
 }
