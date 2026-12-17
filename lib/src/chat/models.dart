@@ -240,7 +240,9 @@ class ChatMessage {
     sender: _str(j['sender']),
     createdAt: _date(j['createdAt']),
     unfinished: j['unfinished'] == true,
-    fromSchedule: _isScheduleTrigger(j['trigger']),
+    fromSchedule:
+        j['isUserSubmitted'] != true &&
+        _isScheduleInstruction(j['trigger'], _str(j['text']) ?? ''),
     files: ((j['files'] as List?) ?? const [])
         .whereType<Map>()
         .map((m) => FileRef.fromJson(m.cast<String, dynamic>()))
@@ -258,17 +260,26 @@ class ChatMessage {
   final DateTime? createdAt;
   final bool unfinished;
 
-  /// True when the server marked this message as the instruction a one-time
-  /// schedule (agent-scheduler) sent when it fired: `trigger.subject.kind` is
-  /// `schedule` or `trigger.event.type` is `schedule.occurrence`.
+  /// True for the instruction a one-time schedule (agent-scheduler) sends when
+  /// it fires. Same rule as the web client (Marlito's LibreChat fork,
+  /// `thread/Message.tsx`): the server's `trigger` decides, not the text alone,
+  /// so a message you typed yourself is never hidden (`isUserSubmitted`).
   final bool fromSchedule;
 
-  static bool _isScheduleTrigger(Object? trigger) {
+  static const _scheduleTextPrefix =
+      'Perform this one-time scheduled check. Do not use scheduling tools.\n\n';
+
+  static bool _isScheduleInstruction(Object? trigger, String text) {
     if (trigger is! Map) return false;
-    final subject = trigger['subject'];
     final event = trigger['event'];
-    return (subject is Map && subject['kind'] == 'schedule') ||
-        (event is Map && event['type'] == 'schedule.occurrence');
+    final subject = trigger['subject'];
+    if (event is! Map || subject is! Map) return false;
+    if (event['type'] == 'bruno.schedule.due' && subject['kind'] == 'key') {
+      return true;
+    }
+    return event['type'] == 'schedule.occurrence' &&
+        subject['kind'] == 'schedule' &&
+        text.startsWith(_scheduleTextPrefix);
   }
 
   /// Notes LibreChat itself writes as "user" messages, e.g. when a background

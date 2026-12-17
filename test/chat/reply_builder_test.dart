@@ -219,56 +219,70 @@ void main() {
       );
     });
 
-    group('scheduled trigger', () {
-      Map<String, dynamic> json(bool user, Object? trigger) => {
+    group('scheduled trigger (same rule as web)', () {
+      const prefix =
+          'Perform this one-time scheduled check. Do not use scheduling tools.\n\n';
+      Map<String, dynamic> json({
+        bool user = true,
+        bool submitted = false,
+        String text = '${prefix}Check the build',
+        String type = 'schedule.occurrence',
+        String kind = 'schedule',
+        bool withTrigger = true,
+      }) => {
         'messageId': 'm1',
         'parentMessageId': null,
         'isCreatedByUser': user,
-        'text': 'Remind me to stretch',
-        'trigger': ?trigger,
+        'isUserSubmitted': submitted,
+        'text': text,
+        if (withTrigger)
+          'trigger': {
+            'event': {'type': type, 'occurredAt': '2026-12-15T23:00:00Z'},
+            'subject': {'kind': kind, 'id': 'x'},
+          },
       };
 
-      test('hides the instruction a schedule sent (subject kind)', () {
-        final m = ChatMessage.fromJson(
-          json(true, {
-            'event': {'type': 'schedule.occurrence', 'occurredAt': 'x'},
-            'subject': {'kind': 'schedule', 'id': 'sch_1'},
-          }),
-        );
+      test('hides schedule.occurrence with the instruction prefix', () {
+        final m = ChatMessage.fromJson(json());
         expect(m.fromSchedule, isTrue);
         expect(m.isInternal, isTrue);
       });
 
-      test('hides it on event type alone', () {
+      test('hides bruno.schedule.due with a key subject, any text', () {
         final m = ChatMessage.fromJson(
-          json(true, {
-            'event': {'type': 'schedule.occurrence'},
-          }),
+          json(type: 'bruno.schedule.due', kind: 'key', text: 'Reminder'),
         );
         expect(m.isInternal, isTrue);
       });
 
-      test('keeps ordinary, subscription and agent messages', () {
-        expect(ChatMessage.fromJson(json(true, null)).isInternal, isFalse);
+      test('keeps messages you typed, even with the same text', () {
+        expect(ChatMessage.fromJson(json(submitted: true)).isInternal, isFalse);
         expect(
-          ChatMessage.fromJson(
-            json(true, {
-              'event': {'type': 'github.check_suite.completed'},
-              'subject': {'kind': 'subscription', 'id': 's'},
-            }),
-          ).isInternal,
-          isFalse,
-        );
-        // The agent's own reply is never hidden.
-        expect(
-          ChatMessage.fromJson(
-            json(false, {
-              'subject': {'kind': 'schedule', 'id': 's'},
-            }),
-          ).isInternal,
+          ChatMessage.fromJson(json(withTrigger: false)).isInternal,
           isFalse,
         );
       });
+
+      test(
+        'keeps schedule triggers without the prefix, agent replies, events',
+        () {
+          expect(ChatMessage.fromJson(json(text: 'hello')).isInternal, isFalse);
+          expect(ChatMessage.fromJson(json(user: false)).isInternal, isFalse);
+          expect(
+            ChatMessage.fromJson(
+              json(type: 'github.check_suite.completed', kind: 'subscription'),
+            ).isInternal,
+            isFalse,
+          );
+          // bruno.schedule.due needs the key subject.
+          expect(
+            ChatMessage.fromJson(
+              json(type: 'bruno.schedule.due', kind: 'schedule'),
+            ).isInternal,
+            isFalse,
+          );
+        },
+      );
     });
   });
 
