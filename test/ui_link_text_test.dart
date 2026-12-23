@@ -4,12 +4,18 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('splits web and mail addresses out of plain text', () {
-    final p = splitLinks('See https://example.com/a?b=1. Mail me@x.io or www.y.org!');
-    expect(p.map((e) => e.text).join(), 'See https://example.com/a?b=1. Mail me@x.io or www.y.org!');
-    expect(
-      p.where((e) => e.href != null).map((e) => e.href),
-      ['https://example.com/a?b=1', 'mailto:me@x.io', 'https://www.y.org'],
+    final p = splitLinks(
+      'See https://example.com/a?b=1. Mail me@x.io or www.y.org!',
     );
+    expect(
+      p.map((e) => e.text).join(),
+      'See https://example.com/a?b=1. Mail me@x.io or www.y.org!',
+    );
+    expect(p.where((e) => e.href != null).map((e) => e.href), [
+      'https://example.com/a?b=1',
+      'mailto:me@x.io',
+      'https://www.y.org',
+    ]);
   });
 
   test('text without addresses stays one plain piece', () {
