@@ -338,21 +338,25 @@ class _UserBubble extends StatelessWidget {
             if (hasFiles) MessageFiles(api: api, files: files!),
             if (hasFiles && text.isNotEmpty) const SizedBox(height: 6),
             if (text.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: CollapsibleText(
-                  text: text,
-                  style: TextStyle(
-                    color: scheme.onPrimaryContainer,
-                    fontSize: 16,
-                    height: 1.45,
+              GestureDetector(
+                onLongPress: () => copyMessage(context, text),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: CollapsibleText(
+                    text: text,
+                    onOpenLink: openLink,
+                    style: TextStyle(
+                      color: scheme.onPrimaryContainer,
+                      fontSize: 16,
+                      height: 1.45,
+                    ),
                   ),
                 ),
               ),
@@ -460,7 +464,15 @@ class _AssistantReply extends StatelessWidget {
         ],
       ),
     );
-    return Padding(padding: const EdgeInsets.only(right: 24), child: bubble);
+    return Padding(
+      padding: const EdgeInsets.only(right: 24),
+      child: text.isEmpty || streaming
+          ? bubble
+          : GestureDetector(
+              onLongPress: () => copyMessage(context, text),
+              child: bubble,
+            ),
+    );
   }
 }
 
@@ -490,6 +502,16 @@ class _Reply extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Copies [text] to the clipboard and says so. Used by long-press on a message.
+Future<void> copyMessage(BuildContext context, String text) async {
+  await Clipboard.setData(ClipboardData(text: text));
+  if (!context.mounted) return;
+  HapticFeedback.mediumImpact();
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(const SnackBar(content: Text('Message copied')));
 }
 
 /// Opens a tapped chat link in the browser. Only web and mail links.
