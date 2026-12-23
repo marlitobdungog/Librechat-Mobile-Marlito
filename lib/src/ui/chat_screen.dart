@@ -349,6 +349,7 @@ class _UserBubble extends StatelessWidget {
                 ),
                 child: CollapsibleText(
                   text: text,
+                  onOpenLink: openLink,
                   style: TextStyle(
                     color: scheme.onPrimaryContainer,
                     fontSize: 16,

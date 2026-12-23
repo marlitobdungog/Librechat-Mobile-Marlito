@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'link_text.dart';
+
 /// Text that shows only [collapsedLines] lines until tapped. Text that fits
 /// is shown as-is, with no toggle. Used for long user bubbles, such as the
 /// instructions a schedule or automation sends.
@@ -9,11 +11,15 @@ class CollapsibleText extends StatefulWidget {
     required this.text,
     required this.style,
     this.collapsedLines = 3,
+    this.onOpenLink,
   });
 
   final String text;
   final TextStyle style;
   final int collapsedLines;
+
+  /// When set, web and mail addresses in the text become tappable links.
+  final void Function(String href)? onOpenLink;
 
   @override
   State<CollapsibleText> createState() => _CollapsibleTextState();
@@ -35,7 +41,26 @@ class _CollapsibleTextState extends State<CollapsibleText> {
         final overflows = painter.didExceedMaxLines;
         painter.dispose();
 
-        if (!overflows) return Text(widget.text, style: widget.style);
+        Widget body({int? maxLines, TextOverflow? overflow}) {
+          final open = widget.onOpenLink;
+          if (open == null) {
+            return Text(
+              widget.text,
+              style: widget.style,
+              maxLines: maxLines,
+              overflow: overflow,
+            );
+          }
+          return LinkText(
+            text: widget.text,
+            style: widget.style,
+            onOpen: open,
+            maxLines: maxLines,
+            overflow: overflow,
+          );
+        }
+
+        if (!overflows) return body();
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
@@ -44,9 +69,7 @@ class _CollapsibleTextState extends State<CollapsibleText> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                widget.text,
-                style: widget.style,
+              body(
                 maxLines: _expanded ? null : widget.collapsedLines,
                 overflow: _expanded ? TextOverflow.clip : TextOverflow.ellipsis,
               ),
