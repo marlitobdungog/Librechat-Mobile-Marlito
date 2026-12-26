@@ -16,6 +16,10 @@ class FakeChatServer implements HttpClientAdapter {
   bool active = false;
   List<Map<String, dynamic>> messages = [];
 
+  /// Answers a message read by its query, like a server that sends pages.
+  List<Map<String, dynamic>> Function(Map<String, String> query)? messagePage;
+  bool messagesFail = false;
+
   /// Replaces the default agent list when set.
   List<Map<String, dynamic>>? agents;
   final List<RequestOptions> requests = [];
@@ -122,7 +126,10 @@ class FakeChatServer implements HttpClientAdapter {
       return _json({'active': active});
     }
     if (p == '/api/agents/chat/abort') return _json({'success': true});
-    if (p.startsWith('/api/messages/')) return _json(messages);
+    if (p.startsWith('/api/messages/')) {
+      if (messagesFail) return _json({'message': 'Server error'}, 500);
+      return _json(messagePage?.call(o.uri.queryParameters) ?? messages);
+    }
     if (p == '/api/convos') {
       return _json({
         'conversations': [

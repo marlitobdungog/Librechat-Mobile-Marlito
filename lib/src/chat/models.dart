@@ -225,6 +225,7 @@ class ChatMessage {
     this.unfinished = false,
     this.files = const [],
     this.fromSchedule = false,
+    this.hasEarlier = false,
   }) : content = content ?? [];
 
   factory ChatMessage.fromJson(Map<String, dynamic> j) => ChatMessage(
@@ -240,6 +241,7 @@ class ChatMessage {
     sender: _str(j['sender']),
     createdAt: _date(j['createdAt']),
     unfinished: j['unfinished'] == true,
+    hasEarlier: j['hasEarlier'] == true,
     fromSchedule:
         j['isUserSubmitted'] != true &&
         _isScheduleInstruction(j['trigger'], _str(j['text']) ?? ''),
@@ -259,6 +261,9 @@ class ChatMessage {
   final String? sender;
   final DateTime? createdAt;
   final bool unfinished;
+
+  /// The chat has older messages on the server, before this one.
+  final bool hasEarlier;
 
   /// True for the instruction a one-time schedule (agent-scheduler) sends when
   /// it fires. Same rule as the web client (Marlito's LibreChat fork,
@@ -326,4 +331,22 @@ List<ChatMessage> linearize(List<ChatMessage> all) {
     cur = byId[cur.parentId];
   }
   return out.reversed.toList();
+}
+
+/// Puts an [older] page ahead of the [shown] chat, following the first shown
+/// message back through its parents.
+List<ChatMessage> prependEarlier(
+  List<ChatMessage> older,
+  List<ChatMessage> shown,
+) {
+  if (shown.isEmpty) return shown;
+  final byId = {for (final m in older) m.id: m};
+  final out = <ChatMessage>[];
+  final seen = {for (final m in shown) m.id};
+  var cur = byId[shown.first.parentId];
+  while (cur != null && seen.add(cur.id)) {
+    out.add(cur);
+    cur = byId[cur.parentId];
+  }
+  return [...out.reversed, ...shown];
 }
