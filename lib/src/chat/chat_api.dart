@@ -76,9 +76,20 @@ class ChatApi {
     return out;
   }
 
-  Future<List<ChatMessage>> getMessages(String conversationId) async {
+  /// Reads a chat's messages. A server with main threads on answers with the
+  /// newest page and marks its first message [ChatMessage.hasEarlier]; any
+  /// other server sends the whole chat. [from] keeps the messages already on
+  /// screen in a reload; [before] reads only what comes before that message.
+  Future<List<ChatMessage>> getMessages(
+    String conversationId, {
+    String? from,
+    String? before,
+  }) async {
     final res = await _request(
-      () => _dio.get<dynamic>('/api/messages/$conversationId'),
+      () => _dio.get<dynamic>(
+        '/api/messages/$conversationId',
+        queryParameters: {'window': '1', 'from': ?from, 'before': ?before},
+      ),
     );
     if (res is! List) return const [];
     return res

@@ -135,8 +135,37 @@ class _ChatScreenState extends State<ChatScreen> {
     }
   }
 
+  /// The top of a partly loaded chat. The list builds it only once the reader
+  /// is close, which is the moment to read the messages before it.
+  Widget _earlier() {
+    if (c.earlierFailed) {
+      return Center(
+        child: TextButton(
+          onPressed: c.loadEarlier,
+          child: const Text("Couldn't load earlier messages. Try again"),
+        ),
+      );
+    }
+    if (!c.loadingEarlier) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) c.loadEarlier();
+      });
+    }
+    return const Center(
+      child: SizedBox.square(
+        dimension: 24,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          semanticsLabel: 'Loading earlier messages',
+        ),
+      ),
+    );
+  }
+
   String get _title {
     if (c.title != 'New Chat' && c.title != 'New chat') return c.title;
+    // The first message, which would name the chat, is not loaded yet.
+    if (c.hasEarlier) return widget.agentName;
     final first = c.items
         .where((m) => m.isUser && !m.isInternal)
         .firstOrNull
@@ -233,10 +262,11 @@ class _ChatScreenState extends State<ChatScreen> {
                           controller: _scroll,
                           reverse: true,
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
-                          itemCount: rows.length,
+                          itemCount: rows.length + (c.hasEarlier ? 1 : 0),
                           separatorBuilder: (_, _) =>
                               const SizedBox(height: 18),
-                          itemBuilder: (_, i) => rows[i],
+                          itemBuilder: (_, i) =>
+                              i < rows.length ? rows[i] : _earlier(),
                         ),
                 ),
                 if (isBruno(widget.agentName))

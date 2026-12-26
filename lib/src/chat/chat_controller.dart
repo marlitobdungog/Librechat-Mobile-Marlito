@@ -60,6 +60,13 @@ class ChatController extends ChangeNotifier {
   final List<Attachment> attachments = [];
 
   bool loading = false;
+
+  /// Reading the page before the loaded messages, and whether that failed.
+  bool loadingEarlier = false;
+  bool earlierFailed = false;
+
+  /// The message nothing older was found for, so it is not asked for again.
+  String? _earlierDoneAt;
   String? error;
 
   StartResult? _turn;
@@ -110,7 +117,7 @@ class ChatController extends ChangeNotifier {
     error = null;
     _notify();
     try {
-      messages = linearize(await api.getMessages(id));
+      messages = await _fetch(id);
       _maybeWatch(recentOnly: true);
       if (await api.isActive(id)) {
         // streamId equals conversationId on bb78404.
@@ -126,6 +133,38 @@ class ChatController extends ChangeNotifier {
       error = _message(e);
     } finally {
       loading = false;
+      _notify();
+    }
+  }
+
+  /// Reads the chat again, reaching back as far as what is already shown.
+  Future<List<ChatMessage>> _fetch(String id) async =>
+      linearize(await api.getMessages(id, from: messages.firstOrNull?.id));
+
+  /// Whether the chat has messages older than the ones loaded.
+  bool get hasEarlier {
+    final first = messages.firstOrNull;
+    return first != null && first.hasEarlier && first.id != _earlierDoneAt;
+  }
+
+  Future<void> loadEarlier() async {
+    final id = conversationId;
+    final first = messages.firstOrNull;
+    if (id == null || first == null || !hasEarlier || loadingEarlier) return;
+    loadingEarlier = true;
+    earlierFailed = false;
+    _notify();
+    try {
+      final page = await api.getMessages(id, before: first.id);
+      // A reload that landed meanwhile decides where the chat starts.
+      if (messages.firstOrNull?.id == first.id) {
+        messages = prependEarlier(page, messages);
+        if (messages.first.id == first.id) _earlierDoneAt = first.id;
+      }
+    } on Exception {
+      earlierFailed = true;
+    } finally {
+      loadingEarlier = false;
       _notify();
     }
   }
@@ -243,7 +282,7 @@ class ChatController extends ChangeNotifier {
         _attachRunning(id);
         return true;
       }
-      final fresh = linearize(await api.getMessages(id));
+      final fresh = await _fetch(id);
       if (_disposed) return false;
       if (fresh.isNotEmpty &&
           (messages.isEmpty || fresh.last.id != messages.last.id)) {
@@ -549,7 +588,7 @@ class ChatController extends ChangeNotifier {
     } else if (conversationId != null) {
       // No usable final frame (reconcile, lost stream): trust the server.
       try {
-        messages = linearize(await api.getMessages(conversationId!));
+        messages = await _fetch(conversationId!);
       } on Exception catch (e) {
         error ??= _message(e);
       }
@@ -630,7 +669,7 @@ class ChatController extends ChangeNotifier {
       }
       // The follow-up may have finished between two checks; look for it.
       if (++_ticks % 4 == 0) {
-        final fresh = linearize(await api.getMessages(id));
+        final fresh = await _fetch(id);
         if (_disposed || busy) return;
         if (fresh.isNotEmpty && fresh.last.id != messages.last.id) {
           messages = fresh;
